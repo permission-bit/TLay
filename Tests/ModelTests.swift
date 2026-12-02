@@ -14,6 +14,34 @@ enum ModelTests {
         let model = LayoutModel(store: store, shellFile: shell, monitoringEnabled: false)
         precondition(model.showWelcome && model.preferences.language == "en")
         precondition(model.promptInstalled)
+        model.statusKey = "ready"
+        model.beginInteraction()
+        model.beginInteraction()
+        model.applyLayout()
+        model.openTerminals(count: 2, workingDirectory: root)
+        precondition(model.statusKey == "ready" && !model.busy && model.isInteracting,
+                     "An open menu or folder window prevents starting or arranging terminals")
+        model.endInteraction()
+        precondition(model.isInteracting, "Closing a nested chooser must not resume automation behind its parent")
+        model.endInteraction()
+        model.endInteraction()
+        precondition(!model.isInteracting && !model.undoQuickLaunch(), "Interaction counters cannot underflow; inactive Escape passes through")
+
+        var old = Preferences()
+        old.safetyRevision = 0
+        old.automatic = true
+        let recoveryStore = PreferencesStore(directory: root.appendingPathComponent("Recovery"))
+        try recoveryStore.save(old)
+        let recovered = LayoutModel(store: recoveryStore, shellFile: shell, monitoringEnabled: false)
+        precondition(!recovered.preferences.automatic && recovered.preferences.safetyRevision == 1,
+                     "Updating the affected build starts once with automation paused")
+        recovered.preferences.automatic = true
+        let afterRecovery = LayoutModel(store: recoveryStore, shellFile: shell, monitoringEnabled: false)
+        precondition(afterRecovery.preferences.automatic, "After recovery a user's explicit automatic choice persists")
+        let beforeInvalidLaunch = model.preferences
+        model.openTerminals(count: 4, workingDirectory: shell)
+        precondition(model.statusKey == "error" && !model.busy && model.preferences == beforeInvalidLaunch,
+                     "An invalid menu path must not launch terminals or change layout settings")
         model.preferences.language = "ar"
         model.preferences.completedWelcome = true
         model.preferences.preset = .focus

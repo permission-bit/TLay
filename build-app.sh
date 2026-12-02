@@ -8,6 +8,17 @@ BUILD_DIR="$(mktemp -d "$ROOT_DIR/.app-build.XXXXXX")"
 CONTENTS_DIR="$BUILD_DIR/Terminal Layout.app/Contents"
 ARCHITECTURES="${ARCHITECTURES:-arm64 x86_64}"
 
+# Keep one certificate-backed identity across rebuilds. Ad-hoc signatures use
+# changing code hashes, invalidating Accessibility/Automation consent.
+if [ -z "${SIGNING_IDENTITY:-}" ]; then
+  SIGNING_IDENTITY="$(security find-identity -v -p codesigning | sed -nE '/"(Apple Development:|Developer ID Application:)/s/.* ([A-F0-9]{40}) .*/\1/p' | head -n 1)"
+  if [ -z "$SIGNING_IDENTITY" ]; then
+    echo "Keine gültige Signieridentität verfügbar. In Xcode ein Apple-Development-Zertifikat einrichten oder SIGNING_IDENTITY setzen." >&2
+    echo "Ad-hoc-Build nur ausdrücklich mit SIGNING_IDENTITY=-; macOS-Freigaben müssen danach eventuell erneuert werden." >&2
+    exit 1
+  fi
+fi
+
 mkdir -p "$CONTENTS_DIR/MacOS" "$CONTENTS_DIR/Resources" "$MODULE_CACHE"
 
 BINARIES=()
@@ -37,7 +48,7 @@ xcrun lipo -create "${BINARIES[@]}" -output "$CONTENTS_DIR/MacOS/TerminalLayout"
 
 cp "$ROOT_DIR/MacApp/Info.plist" "$CONTENTS_DIR/Info.plist"
 cp "$ROOT_DIR"/MacApp/Resources/*.json "$CONTENTS_DIR/Resources/"
-codesign --force --sign "${SIGNING_IDENTITY:--}" "$BUILD_DIR/Terminal Layout.app"
+codesign --force --sign "$SIGNING_IDENTITY" "$BUILD_DIR/Terminal Layout.app"
 codesign --verify --strict "$BUILD_DIR/Terminal Layout.app"
 # Only replace the generated bundle after compilation and signing succeed.
 ditto "$BUILD_DIR/Terminal Layout.app" "$APP_DIR"

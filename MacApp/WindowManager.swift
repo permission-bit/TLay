@@ -12,6 +12,7 @@ struct LayoutResult {
 }
 enum WindowManager {
     static func attribute(_ element: AXUIElement, _ key: CFString) -> CFTypeRef? {
+        AXUIElementSetMessagingTimeout(element, 0.2)
         var result: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, key, &result) == .success else { return nil }
         return result
@@ -28,6 +29,10 @@ enum WindowManager {
         return CGRect(origin: point, size: dimensions)
     }
     static func setFrame(_ frame: CGRect, window: AXUIElement) -> Bool {
+        AXUIElementSetMessagingTimeout(window, 0.2)
+        if let current = self.frame(window), abs(current.minX - frame.minX) < 1,
+           abs(current.minY - frame.minY) < 1, abs(current.width - frame.width) < 1,
+           abs(current.height - frame.height) < 1 { return true }
         var point = frame.origin
         var size = frame.size
         guard let position = AXValueCreate(.cgPoint, &point),

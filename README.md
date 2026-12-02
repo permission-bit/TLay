@@ -53,12 +53,85 @@ Einstellungen, Pause-Schalter, „Jetzt anordnen“ und die Ordnerübersicht. Be
 Ab Version 0.4 gibt es dort **„4 neue Terminals öffnen“** und **„2 neue Terminals öffnen“**.
 Sie öffnen Apple Terminal im 2×2-Raster beziehungsweise nebeneinander auf dem Bildschirm
 mit dem Mauszeiger. Dock und Menüleiste bleiben frei. Die neuen Fenster bekommen größere
-Schrift (mindestens vier Vergrößerungsschritte), kommen nach vorne und das erste Fenster
+Schrift entsprechend der Einstellung (abschaltbar), kommen nach vorne und das erste Fenster
 ist zum Schreiben aktiv. Der kurze linke zsh-Prompt wird vor dem Öffnen eingerichtet.
 Die Auswahl stellt auch das laufende Layout auf vier Viertel beziehungsweise zwei Spalten um.
 Die neuen Fenster haben bei der automatischen Anordnung Vorrang vor bereits offenen Fenstern.
 Die Aktion funktioniert auch bei pausierter Automatik. macOS kann einmalig die Automation
 von Terminal erlauben lassen; Fehler erscheinen im Menü und im Einstellungsfenster.
+
+Bei „Four quarters“ ist für zwei neue Terminals der Modus **„2 Terminals oben · Browser unten“**
+vorausgewählt: zwei Viertel oben, Browser über die gesamte untere Hälfte. Alternativ gibt es
+**„2 Terminals links · Browser rechts“**: zwei Viertel links übereinander, Browser über die rechte Hälfte.
+**„2 Terminals links · VS Code rechts“** öffnet stattdessen ein neues VS-Code-Fenster rechts
+mit genau dem Arbeitsordner der beiden Terminals. Der Modus ist in der Haupt-GUI und im
+Menü auswählbar. Andere VS-Code-Fenster werden nicht für dieses Projekt umgenutzt.
+Die genaue Platzierung von VS Code benötigt die macOS-Bedienungshilfen-Freigabe; ohne sie
+öffnen sich Ordner und Terminals trotzdem. Die App fordert die fehlende Freigabe direkt an
+und holt die Anordnung nach deren Aktivierung automatisch einmalig nach, auch bei pausierter
+Automatik. Echten macOS-Vollbildmodus beendet sie vor dem Einpassen der VS-Code-Fenster.
+Eine bereits links gestapelte Terminal-Paarung wird nach einem App-Neustart wiedererkannt.
+Beide Modi lassen sich im Hauptfenster mit einer Layoutvorschau und im Menüleisten-Popup auswählen.
+Ein bereits geöffneter Browser wird verwendet (bevorzugt der Standardbrowser), andernfalls
+öffnet die App den Standardbrowser. Safari und Chromium-Browser benötigen dafür gegebenenfalls
+eine zusätzliche Automation-Freigabe; andere Browser werden über Bedienungshilfen angeordnet.
+„Nur Terminals“ schaltet die Browser-Ergänzung aus. Vier neue Terminals behalten das 2×2-Raster.
+Die automatische Anordnung berücksichtigt die beiden Browser-Modi ebenfalls, wenn zwei Terminals
+und ein Browser auf demselben Bildschirm verfügbar sind.
+
+Die Menüleiste verwendet wieder ein natives macOS-Menü mit dem systemeigenen Material.
+„2/4 neue Terminals“ öffnet ein Untermenü. Ein Klick auf „Ordner eingeben …“ aktiviert die
+Eingabe direkt an der angeklickten Menüposition im gleichen Glas-Stil, ohne Titelleiste und
+ohne ein zusätzliches Fenster in der Bildschirmmitte. Die Systemmenü-Verfolgung endet vor
+der Texteingabe, damit die Tastatur normal bedienbar bleibt.
+Beim Tippen werden passende Unterordner vorgeschlagen. Ein Klick oder Tab vervollständigt
+den Pfad; sobald ein vollständiger existierender Ordner eingegeben ist, verschwindet die
+Vorschlagsliste. Enter oder „Terminals starten“ bestätigt die Auswahl. Ein bloßer
+Fokuswechsel öffnet keine Terminals und schließt das Eingabefenster nicht.
+`TerminalLayout` wird z. B. zu `/Users/rastafari/TerminalLayout`; auch `~/dev/cam` und
+absolute Pfade sind möglich. Der aufgelöste Pfad erscheint unter der Eingabe. Erst
+„Terminals starten“ öffnet die Fenster. „Finder-Ansicht auswählen …“ öffnet auf Wunsch
+den klassischen Ordnerdialog und startet nach der Bestätigung; standardmäßig erscheint dieser nicht.
+Alle neuen Fenster wechseln in den gewählten Ordner und aktivieren eine vorhandene
+`.venv`, `venv`, `env`, `.env` oder eine andere direkt darin liegende Umgebung mit `bin/activate`.
+Nach dem Einrichten werden Login-Text, Startbefehle und die anfängliche Bildschirmausgabe aus
+dem neuen Fenster entfernt. Sichtbar bleibt eine Prompt-Zeile: links `❯`, rechts Benutzer,
+Rechner und aktueller Ordner (`~` im Benutzerordner). Lange Ordnernamen werden bei Platzmangel
+abgekürzt. Die venv bleibt aktiv, ohne einen zusätzlichen `(venv)`-Präfix einzublenden.
+Innerhalb von drei Sekunden schließt Escape die zuletzt erzeugte Fenstergruppe wieder.
+Die genaue Frist wird unabhängig von der Anzeige geprüft. Während Menüs und Dialoge offen sind,
+werden keine Fensteraktionen ausgeführt. Die Escape-Erkennung ist nur während dieser drei
+Sekunden angemeldet; in anderen Apps werden keine Tastendrücke abgefangen. Ohne Bedienungshilfen geht der Terminalstart
+über Automation weiterhin, Escape dann über die App oder den Rückgängig-Menüpunkt.
+
+Nach dem Stabilitäts-Update startet eine bestehende Installation einmalig mit pausierter
+Automatik; deine übrigen Einstellungen bleiben erhalten. Die Automatik kann anschließend
+explizit wieder aktiviert werden. Menüaktionen warten auf das Ende des Menüs, Ordnerdialoge
+arbeiten ohne blockierende modale Schleife, und verzögerte Ergebnisse älterer Anordnungen
+überschreiben keinen neu gestarteten Vorgang.
+
+Der isolierte Menütest prüft zehn echte „Enter folder“-Menüaktionen abwechselnd für 2 und 4
+Terminals, die Ordner-Vorschläge, ihre Vervollständigung und ihr Ausblenden sowie Enter.
+Er prüft genau einen Startaufruf pro Bestätigung, öffnet dabei aber keine Terminals oder Browser:
+
+    perl -e 'alarm 12; exec @ARGV or die $!' "Terminal Layout.app/Contents/MacOS/TerminalLayout" --test-menu
+
+`build-app.sh` verwendet automatisch ein gültiges Apple-Development-/Developer-ID-Zertifikat
+im Schlüsselbund; alternativ `SIGNING_IDENTITY` explizit setzen. Die Signieridentität muss
+zwischen Neubauten gleich bleiben. Ein Ad-hoc-Build ist nur mit `SIGNING_IDENTITY=-`
+ausdrücklich möglich und kann erneute macOS-Freigaben verlangen.
+
+Optionaler echter Terminaltest (öffnet und schließt eigene 2/4 Testfenster):
+
+    "Terminal Layout.app/Contents/MacOS/TerminalLayout" --test-terminals
+
+Er prüft den Arbeitsordner mit Leerzeichen/Apostroph sowie die Aktivierung in jeder Shell.
+macOS muss die Automation der signierten App vorher erlauben. Ein eigener Browser-Test prüft
+beide Positionen mit jeweils einem neuen, anschließend geschlossenen Safari-Testfenster:
+
+    "Terminal Layout.app/Contents/MacOS/TerminalLayout" --test-browser-layouts
+
+Die Tests aus `test-app.sh` öffnen keine Fenster.
 
 Nach einem Neubau: Terminal Layout über sein Menü beenden und die **Terminal Layout.app**
 aus diesem Projektordner neu öffnen. Eine eventuell verwendete Kopie in „Programme“ ebenfalls
@@ -154,6 +227,18 @@ Fenster, vier Schriftvergrößerungen, Pause, Wiederaufnahme, Neustart, fehlgesc
 begrenzte Wiederholungen, Pfadgruppen, Abbruch laufender Vorgänge und mehrere Bildschirme.
 Das tatsächliche Verschieben fremder Fenster muss zusätzlich auf einem Mac mit erteilter
 Berechtigung geprüft werden.
+
+Die signierte App bietet außerdem `--test-menu`, `--test-terminals` und
+`--test-browser-layouts` für isolierte Live-Prüfungen. Vorher die laufende App beenden.
+Der VS-Code-Test startet ausdrücklich als GUI, damit dessen macOS-Freigabe gilt:
+
+    open -n "Terminal Layout.app" --args --test-code-workspace
+
+Er prüft einen eigenen leeren Projektordner, die rechte Fensterposition nach dem Laden
+und unveränderte vorhandene Editorfenster; anschließend schließt er sein Testfenster und
+beendet sich. Ergebnis: `~/Library/Application Support/com.rastafari.terminallayout/code-launch-test.json`.
+Danach die App normal starten. `--check-window-access` prüft den Bericht der laufenden GUI;
+eine direkt gestartete CLI kann eine andere macOS-Freigabe haben.
 
 ## Veröffentlichung
 

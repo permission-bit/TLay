@@ -18,6 +18,28 @@ enum LayoutPreset: String, Codable, CaseIterable {
     }
 }
 
+enum WorkspaceMode: String, Codable, CaseIterable {
+    case browserBelow, browserRight, codeRight, terminalsOnly
+    var launchTitle: String { self == .codeRight ? "2 Terminals + VS Code" : "2 Terminals + Browser" }
+    func title(language: String) -> String {
+        switch self {
+        case .browserBelow: return language == "de" ? "2 Terminals oben · Browser unten" : "2 terminals above · browser below"
+        case .browserRight: return language == "de" ? "2 Terminals links · Browser rechts" : "2 terminals left · browser right"
+        case .codeRight: return language == "de" ? "2 Terminals links · VS Code rechts" : "2 terminals left · VS Code right"
+        case .terminalsOnly: return language == "de" ? "Nur Terminals" : "Terminals only"
+        }
+    }
+    // Same spacing and coordinate system as the four-quarter layout.
+    func rectangles(in screen: CGRect, gap: Double) -> [CGRect] {
+        let quarters = LayoutPreset.grid.rectangles(in: screen, gap: gap)
+        switch self {
+        case .browserBelow: return [quarters[0], quarters[1], quarters[2].union(quarters[3])]
+        case .browserRight, .codeRight: return [quarters[0], quarters[2], quarters[1].union(quarters[3])]
+        case .terminalsOnly: return LayoutPreset.columns.rectangles(in: screen, gap: gap)
+        }
+    }
+}
+
 struct Preferences: Codable, Equatable {
     var language = "en"
     var completedWelcome = false
@@ -28,10 +50,12 @@ struct Preferences: Codable, Equatable {
     var enlargeText = true
     var zoomSteps = 4
     var groupByDirectory = false
+    var workspaceMode = WorkspaceMode.browserBelow
+    var safetyRevision = 1
 
     init() {}
     enum CodingKeys: String, CodingKey {
-        case language, completedWelcome, preset, gap, selectedApps, automatic, enlargeText, zoomSteps, groupByDirectory
+        case language, completedWelcome, preset, gap, selectedApps, automatic, enlargeText, zoomSteps, groupByDirectory, workspaceMode, safetyRevision
     }
     init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -44,6 +68,8 @@ struct Preferences: Codable, Equatable {
         enlargeText = try values.decodeIfPresent(Bool.self, forKey: .enlargeText) ?? true
         zoomSteps = try values.decodeIfPresent(Int.self, forKey: .zoomSteps) ?? 4
         groupByDirectory = try values.decodeIfPresent(Bool.self, forKey: .groupByDirectory) ?? false
+        workspaceMode = try values.decodeIfPresent(WorkspaceMode.self, forKey: .workspaceMode) ?? .browserBelow
+        safetyRevision = try values.decodeIfPresent(Int.self, forKey: .safetyRevision) ?? 0
     }
     func validated() -> Preferences {
         var copy = self
@@ -55,6 +81,103 @@ struct Preferences: Codable, Equatable {
     }
 }
 
+enum WorkingDirectoryInput {
+    static func suggestions(_ input: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [URL] {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        // An exact directory is already complete; do not keep a suggestion
+        // display open or unexpectedly complete it to one of its children.
+        if !text.isEmpty && !text.hasSuffix("/") && isDirectory(resolve(text, home: home)) { return [] }
+        let parent: URL
+        let prefix: String
+        if text.hasSuffix("/") {
+            parent = resolve(text, home: home)
+            prefix = ""
+        } else {
+            let path = text as NSString
+            parent = resolve(path.deletingLastPathComponent, home: home)
+            prefix = path.lastPathComponent.lowercased()
+        }
+        let options: FileManager.DirectoryEnumerationOptions = prefix.hasPrefix(".") ? [] : [.skipsHiddenFiles]
+        guard let children = try? FileManager.default.contentsOfDirectory(at: parent, includingPropertiesForKeys: [.isDirectoryKey], options: options) else { return [] }
+        return Array(children.filter {
+            $0.lastPathComponent.lowercased().hasPrefix(prefix) && (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+        }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }.prefix(6))
+    }
+
+    static func resolve(_ input: String, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> URL {
+        let path = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if path.isEmpty || path == "~" { return home }
+        if path.hasPrefix("~/") { return home.appendingPathComponent(String(path.dropFirst(2))).standardizedFileURL }
+        if path.hasPrefix("/") { return URL(fileURLWithPath: path).standardizedFileURL }
+        return home.appendingPathComponent(path).standardizedFileURL
+    }
+
+    static func isDirectory(_ url: URL) -> Bool {
+        var directory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path, isDirectory: &directory) && directory.boolValue
+    }
+}
+
+struct QuickLaunchUndo {
+    private(set) var numbers: [Int] = []
+    private var deadline = Date.distantPast
+    mutating func arm(numbers: [Int], now: Date = Date()) {
+        self.numbers = numbers
+        deadline = now.addingTimeInterval(3)
+    }
+    func isAvailable(now: Date = Date()) -> Bool { !numbers.isEmpty && now < deadline }
+    mutating func consume(now: Date = Date()) -> [Int] {
+        let result = isAvailable(now: now) ? numbers : []
+        numbers = []
+        return result
+    }
+}
+
+enum VirtualEnvironmentActivation {
+    // These are the usual Python environment names. The fallback below also
+    // supports project-specific names such as `python-env` when they contain
+    // the standard activation script.
+    private static let conventionalNames = [
+        ".venv", "venv", "env", ".env", "virtualenv", ".virtualenv",
+        "python-env", ".python-env"
+    ]
+
+    static func activationURL(in directory: URL, fileManager: FileManager = .default) -> URL? {
+        let candidates = conventionalNames.map { directory.appendingPathComponent($0) }
+        for candidate in candidates {
+            let activation = candidate.appendingPathComponent("bin/activate")
+            if fileManager.fileExists(atPath: activation.path) { return activation }
+        }
+
+        // Also recognize a directly nested environment with a custom name.
+        // Only a real activation script qualifies, so ordinary project
+        // folders are never sourced by accident.
+        guard let children = try? fileManager.contentsOfDirectory(
+            at: directory,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else { return nil }
+        for child in children.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
+            guard (try? child.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { continue }
+            let activation = child.appendingPathComponent("bin/activate")
+            if fileManager.fileExists(atPath: activation.path) { return activation }
+        }
+        return nil
+    }
+
+    static func shellQuote(_ value: String) -> String {
+        "'" + value.replacingOccurrences(of: "'", with: "'\\''") + "'"
+    }
+
+    static func command(for directory: URL, fileManager: FileManager = .default) -> String {
+        let changeDirectory = "cd -- \(shellQuote(directory.path))"
+        guard let activation = activationURL(in: directory, fileManager: fileManager) else {
+            return changeDirectory
+        }
+        return "\(changeDirectory) && source \(shellQuote(activation.path))"
+    }
+}
+
 struct ZoomLedger: Codable {
     var applied: [String: Int] = [:]
     func remaining(for id: String, target: Int) -> Int { max(0, target - (applied[id] ?? 0)) }
@@ -62,15 +185,27 @@ struct ZoomLedger: Codable {
 }
 
 struct AppTarget: Identifiable {
+    static let codeID = "com.microsoft.VSCode"
     let id: String
     let name: String
     let symbol: String
+    static let browsers = [
+        AppTarget(id: "com.apple.Safari", name: "Safari", symbol: "safari"),
+        AppTarget(id: "com.google.Chrome", name: "Google Chrome", symbol: "globe"),
+        AppTarget(id: "org.mozilla.firefox", name: "Firefox", symbol: "globe"),
+        AppTarget(id: "com.microsoft.edgemac", name: "Microsoft Edge", symbol: "globe"),
+        AppTarget(id: "com.brave.Browser", name: "Brave", symbol: "globe"),
+        AppTarget(id: "com.operasoftware.Opera", name: "Opera", symbol: "globe"),
+        AppTarget(id: "company.thebrowser.Browser", name: "Arc", symbol: "globe"),
+        AppTarget(id: "com.vivaldi.Vivaldi", name: "Vivaldi", symbol: "globe"),
+        AppTarget(id: "org.chromium.Chromium", name: "Chromium", symbol: "globe")
+    ]
     static let all = [
         AppTarget(id: "com.apple.Terminal", name: "Terminal", symbol: "terminal"),
         AppTarget(id: "com.googlecode.iterm2", name: "iTerm2", symbol: "chevron.left.forwardslash.chevron.right"),
-        AppTarget(id: "com.apple.Safari", name: "Safari", symbol: "safari"),
-        AppTarget(id: "com.google.Chrome", name: "Google Chrome", symbol: "globe")
-    ]
+        AppTarget(id: codeID, name: "Visual Studio Code", symbol: "chevron.left.forwardslash.chevron.right")
+    ] + browsers
+    static func isBrowser(_ id: String) -> Bool { browsers.contains { $0.id == id } }
 }
 
 struct PreferencesStore {
@@ -93,12 +228,30 @@ struct PreferencesStore {
 }
 
 enum PromptConfiguration {
+    static let leftPrompt = "%F{yellow}❯%f "
+    static let rightPrompt = "%F{cyan}%n@%m%f %F{blue}%1~%f"
+    static let sessionSetup = """
+    autoload -Uz add-zsh-hook
+    _terminal_layout_precmd() { PROMPT='%F{yellow}❯%f '; local identity=${(%):-%n@%m}; local pathWidth=$(( COLUMNS - ${#identity} - 6 )); (( pathWidth < 1 )) && pathWidth=1; RPROMPT="%F{cyan}%n@%m%f %F{blue}%${pathWidth}<…<%1~%<<%f"; }
+    add-zsh-hook -d precmd _terminal_layout_precmd
+    add-zsh-hook precmd _terminal_layout_precmd
+    _terminal_layout_precmd
+    """
+    // Applied after activation as virtualenv may otherwise prepend `(venv)`.
+    // Erase only the newly created terminal's display and scrollback.
+    static func cleanStartupCommand(for directory: URL) -> String {
+        var command = "cd -- \(VirtualEnvironmentActivation.shellQuote(directory.path))"
+        if let activation = VirtualEnvironmentActivation.activationURL(in: directory) {
+            command += " && { export VIRTUAL_ENV_DISABLE_PROMPT=1; source \(VirtualEnvironmentActivation.shellQuote(activation.path)); }"
+        }
+        command += " && { \(sessionSetup.replacingOccurrences(of: "\n", with: "; ")); builtin printf '\\033[H\\033[2J\\033[3J'; }"
+        return command
+    }
     static let start = "# >>> terminal-layout prompt >>>"
     static let end = "# <<< terminal-layout prompt <<<"
     static let block = """
     # >>> terminal-layout prompt >>>
-    PROMPT='%F{yellow}❯%f '
-    RPROMPT='%F{cyan}%n@%m%f %F{blue}%1~%f'
+    \(sessionSetup)
     # <<< terminal-layout prompt <<<
     """
     // Exact output of the original Rust CLI. Never remove an arbitrary precmd hook.

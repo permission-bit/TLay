@@ -80,7 +80,72 @@ enum CoreTests {
         try check(selected.validated().language == "en" && selected.validated().gap == 0
                   && selected.validated().selectedApps.isEmpty, "Validate settings on disk")
 
+        var undo = QuickLaunchUndo()
+        let openedAt = Date(timeIntervalSince1970: 1_000)
+        undo.arm(numbers: [41, 42], now: openedAt)
+        try check(undo.isAvailable(now: openedAt.addingTimeInterval(2.999)), "Escape works within three seconds")
+        try check(!undo.isAvailable(now: openedAt.addingTimeInterval(3)), "Escape expires at the deadline even if the UI timer is delayed")
+        try check(undo.consume(now: openedAt.addingTimeInterval(4)).isEmpty, "Expired undo never closes windows")
+        undo.arm(numbers: [41, 42], now: openedAt)
+        undo.arm(numbers: [51, 52, 53, 54], now: openedAt)
+        try check(undo.consume(now: openedAt.addingTimeInterval(1)) == [51, 52, 53, 54], "Only the latest launch is undone")
+        try check(undo.consume(now: openedAt.addingTimeInterval(2)).isEmpty, "Repeated Escape cannot close another launch")
+
+        let project = root.appendingPathComponent("Project with spaces")
+        let completionHome = root.appendingPathComponent("Completion")
+        for folder in ["Camera", "Cambridge", "dev/Canvas"] {
+            try FileManager.default.createDirectory(at: completionHome.appendingPathComponent(folder), withIntermediateDirectories: true)
+        }
+        try Data().write(to: completionHome.appendingPathComponent("Cam-not-a-directory"))
+        try check(WorkingDirectoryInput.suggestions("Cam", home: completionHome).map(\.lastPathComponent) == ["Cambridge", "Camera"],
+                  "Typing a prefix suggests matching folders, never ordinary files")
+        try check(WorkingDirectoryInput.suggestions("Camera", home: completionHome).isEmpty,
+                  "Suggestions disappear as soon as the folder name is complete")
+        try check(WorkingDirectoryInput.suggestions("~/dev/Can", home: completionHome).map(\.lastPathComponent) == ["Canvas"],
+                  "Completion supports nested home-relative folders")
+        try check(WorkingDirectoryInput.suggestions(completionHome.appendingPathComponent("Cam").path).count == 2,
+                  "Completion also works for absolute paths")
+        try check(WorkingDirectoryInput.resolve("TerminalLayout", home: root).path == root.appendingPathComponent("TerminalLayout").path,
+                  "A folder name entered in the menu resolves relative to the user's home")
+        try check(WorkingDirectoryInput.resolve("~/dev/cam", home: root).path == root.appendingPathComponent("dev/cam").path,
+                  "Menu accepts a home-relative nested path")
+        try check(WorkingDirectoryInput.resolve(project.path, home: root).path == project.path,
+                  "Menu preserves an absolute path with spaces")
+        try check(WorkingDirectoryInput.resolve("", home: root) == root && WorkingDirectoryInput.resolve("~", home: root) == root,
+                  "Empty input and tilde select the user's home")
+        try check(!WorkingDirectoryInput.isDirectory(root.appendingPathComponent("does-not-exist"))
+                  && !WorkingDirectoryInput.isDirectory(shell) && WorkingDirectoryInput.isDirectory(root),
+                  "Menu only enables launch for an existing directory, not files or missing paths")
+        let hiddenVenv = project.appendingPathComponent(".venv/bin")
+        try FileManager.default.createDirectory(at: hiddenVenv, withIntermediateDirectories: true)
+        try Data("# activate".utf8).write(to: hiddenVenv.appendingPathComponent("activate"))
+        let startup = VirtualEnvironmentActivation.command(for: project)
+        try check(startup == "cd -- '" + project.path + "' && source '" + hiddenVenv.appendingPathComponent("activate").path + "'",
+                  "New terminals cd into the selected folder and activate .venv")
+        try check(VirtualEnvironmentActivation.activationURL(in: root) == nil,
+                  "A folder without a virtual environment is not sourced")
+        let noVenv = root.appendingPathComponent("No environment")
+        try FileManager.default.createDirectory(at: noVenv, withIntermediateDirectories: true)
+        try check(VirtualEnvironmentActivation.command(for: noVenv) == "cd -- '" + noVenv.path + "'",
+                  "New terminals still cd when no virtual environment exists")
+
         let screen = CGRect(x: -1440, y: -300, width: 1440, height: 875)
+        try check(migrated.workspaceMode == .browserBelow, "Existing settings receive the preselected browser-below mode")
+        selected.workspaceMode = .browserRight
+        try store.save(selected)
+        try check(try store.load().workspaceMode == .browserRight, "Browser workspace choice persists")
+        for mode in [WorkspaceMode.browserBelow, .browserRight, .codeRight] {
+            let frames = mode.rectangles(in: screen, gap: 12)
+            try check(frames.count == 3 && frames.allSatisfy(screen.contains), "Workspace frames stay on the selected display")
+            try check(!frames[0].intersects(frames[1]) && !frames[0].intersects(frames[2]) && !frames[1].intersects(frames[2]), "Terminals and browser never overlap")
+            if mode == .browserBelow {
+                try check(frames[2].width == screen.width - 24 && frames[0].maxY < frames[2].minY && frames[1].maxY < frames[2].minY,
+                          "Browser occupies the entire lower half below both terminals")
+            } else {
+                try check(frames[2].height == screen.height - 24 && frames[0].maxX < frames[2].minX && frames[1].maxX < frames[2].minX,
+                          "Browser occupies the full right half beside two stacked terminals")
+            }
+        }
         for preset in LayoutPreset.allCases {
             for gap in [0.0, 12, 32] {
                 let rectangles = preset.rectangles(in: screen, gap: gap)

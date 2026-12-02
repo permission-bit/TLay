@@ -11,8 +11,9 @@ final class FakeWindowBackend: WindowBackend {
     var focusedID: String?
     var moveFailures = 0
     var moveAttempts = 0
+    var scans = 0
 
-    func scan(_ processes: [ManagedProcess]) -> [ManagedWindow] { windows }
+    func scan(_ processes: [ManagedProcess]) -> [ManagedWindow] { scans += 1; return windows }
     func move(_ window: ManagedWindow, to frame: CGRect) -> Bool {
         moveAttempts += 1
         if moveFailures > 0 { moveFailures -= 1; return false }
@@ -29,8 +30,8 @@ final class FakeWindowBackend: WindowBackend {
         return true
     }
     func focus(_ window: ManagedWindow) { focusedID = window.id }
-    func add(_ id: String, path: String? = nil, x: Double = 30) {
-        windows.append(ManagedWindow(id: id, app: "com.apple.Terminal", pid: 1, element: nil, number: nil,
+    func add(_ id: String, path: String? = nil, x: Double = 30, app: String = "com.apple.Terminal") {
+        windows.append(ManagedWindow(id: id, app: app, pid: 1, element: nil, number: nil,
                                      title: id, frame: CGRect(x: x, y: 30, width: 700, height: 500), directory: path))
     }
     func frame(_ id: String) -> CGRect { windows.first { $0.id == id }!.frame }
@@ -48,6 +49,30 @@ enum AutomationTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("TerminalLayoutAutomation-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
+        // Compile the actual generated AppleScripts against Terminal's dictionary.
+        // This catches script errors without opening or closing user windows.
+        for count in [2, 4] {
+            let frames = (count == 2 ? LayoutPreset.columns : .grid).rectangles(
+                in: CGRect(x: 0, y: 30, width: 1400, height: 850), gap: 12)
+            let script = QuickTerminalLauncher.openScript(frames: frames, zoomSteps: 0,
+                workingDirectory: directory.appendingPathComponent("O'Brien \"quoted\" \\ folder"))
+            let source = directory.appendingPathComponent("open-\(count).applescript")
+            try Data(script.utf8).write(to: source)
+            let compiler = Process()
+            compiler.executableURL = URL(fileURLWithPath: "/usr/bin/osacompile")
+            compiler.arguments = ["-o", directory.appendingPathComponent("open-\(count).scpt").path, source.path]
+            try compiler.run()
+            compiler.waitUntilExit()
+            check(compiler.terminationStatus == 0, "Generated launch script compiles for \(count) terminals")
+        }
+        let closeSource = directory.appendingPathComponent("close.applescript")
+        try Data(QuickTerminalLauncher.closeScript(numbers: [41, 42]).utf8).write(to: closeSource)
+        let closeCompiler = Process()
+        closeCompiler.executableURL = URL(fileURLWithPath: "/usr/bin/osacompile")
+        closeCompiler.arguments = ["-o", directory.appendingPathComponent("close.scpt").path, closeSource.path]
+        try closeCompiler.run()
+        closeCompiler.waitUntilExit()
+        check(closeCompiler.terminationStatus == 0, "Undo script compiles against Terminal's dictionary")
         let screen = ScreenGeometry(id: "one", frame: CGRect(x: 0, y: 0, width: 1400, height: 900),
                                     usable: CGRect(x: 0, y: 25, width: 1400, height: 850))
         let backend = FakeWindowBackend()
@@ -138,6 +163,7 @@ enum AutomationTests {
         let cancellation = WindowCoordinator(ledgerFile: directory.appendingPathComponent("cancelled.json"), backend: cancelled)
         _ = await cancellation.refresh(processes: [], screens: [screen], preferences: preferences, lease: lease)
         check(cancelled.moves.isEmpty && cancelled.zooms.isEmpty, "A cancelled in-flight poll cannot change any windows")
+        check(cancelled.scans == 0, "A menu-cancelled refresh must not even inspect other applications")
 
         let overflow = FakeWindowBackend()
         for id in ["1", "2", "3", "4", "5"] { overflow.add(id) }
@@ -194,6 +220,93 @@ enum AutomationTests {
         quick.activeID = "newRight"
         _ = await quickCoordinator.refresh(processes: [], screens: [screen], preferences: two)
         check(quick.zooms["newRight"] == nil, "Switching quick window focus does not repeat text sizing")
-        print("Passed \(checks) automation checks: new windows, exactly four text steps, restart persistence, pause, retry, folder groups, cancellation and multiple displays.")
+        let workspace = FakeWindowBackend()
+        workspace.add("topLeft")
+        workspace.add("topRight")
+        workspace.add("safari", app: "com.apple.Safari")
+        workspace.add("chrome", app: "com.google.Chrome")
+        workspace.add("olderTerminal")
+        for index in workspace.windows.indices {
+            let old = workspace.windows[index]
+            workspace.windows[index] = ManagedWindow(id: old.id, app: old.app, pid: old.pid, element: nil,
+                number: index + 1, title: old.title, frame: old.frame, directory: nil)
+        }
+        let originalSafari = workspace.frame("safari"), originalTerminal = workspace.frame("olderTerminal")
+        let workspaceCoordinator = WindowCoordinator(ledgerFile: directory.appendingPathComponent("workspace.json"), backend: workspace)
+        try await workspaceCoordinator.adoptQuickWindows(numbers: [1, 2], processes: [], zoomSteps: 0, browserAppID: "com.google.Chrome")
+        var workspacePreferences = Preferences()
+        workspacePreferences.enlargeText = false
+        _ = await workspaceCoordinator.refresh(processes: [], screens: [screen], preferences: workspacePreferences)
+        let below = WorkspaceMode.browserBelow.rectangles(in: screen.usable, gap: 12)
+        check(workspace.frame("topLeft") == below[0] && workspace.frame("topRight") == below[1] && workspace.frame("chrome") == below[2],
+              "Grid plus two quick terminals keeps the chosen browser across the lower half")
+        check(workspace.frame("safari") == originalSafari && workspace.frame("olderTerminal") == originalTerminal,
+              "Workspace mode leaves other browsers and extra terminals untouched")
+        workspacePreferences.workspaceMode = .browserRight
+        _ = await workspaceCoordinator.refresh(processes: [], screens: [screen], preferences: workspacePreferences)
+        let right = WorkspaceMode.browserRight.rectangles(in: screen.usable, gap: 12)
+        check(workspace.frame("topLeft") == right[0] && workspace.frame("topRight") == right[1] && workspace.frame("chrome") == right[2],
+              "Changing the workspace mode stacks terminals left and moves the browser right")
+        workspacePreferences.automatic = false
+        workspacePreferences.workspaceMode = .browserBelow
+        let beforePause = workspace.moves.count
+        _ = await workspaceCoordinator.refresh(processes: [], screens: [screen], preferences: workspacePreferences)
+        check(workspace.moves.count == beforePause, "Pausing also pauses browser workspace changes")
+        _ = await workspaceCoordinator.refresh(processes: [], screens: [screen], preferences: workspacePreferences, force: true)
+        check(workspace.frame("chrome") == below[2], "Manual arrange applies the workspace even while paused")
+
+        workspace.add("oldCode", app: AppTarget.codeID)
+        workspace.add("projectCode", app: AppTarget.codeID)
+        let oldCodeFrame = workspace.frame("oldCode")
+        workspacePreferences.automatic = true
+        workspacePreferences.workspaceMode = .codeRight
+        try await workspaceCoordinator.adoptQuickWindows(numbers: [1, 2], processes: [], zoomSteps: 0,
+            browserAppID: AppTarget.codeID, companionWindowID: "projectCode")
+        _ = await workspaceCoordinator.refresh(processes: [], screens: [screen], preferences: workspacePreferences)
+        check(workspace.frame("topLeft") == right[0] && workspace.frame("topRight") == right[1] && workspace.frame("projectCode") == right[2],
+              "VS Code mode stacks the two terminals left and puts the new project editor on the right")
+        check(workspace.frame("oldCode") == oldCodeFrame && workspace.frame("chrome") == below[2],
+              "VS Code mode preserves existing editor windows and does not substitute a browser")
+        let folder = directory.appendingPathComponent("Project with spaces and 'quotes'")
+        check(CodeWorkspaceLauncher.arguments(for: folder) == ["--new-window", folder.path],
+              "VS Code receives the identical terminal folder as one argument without shell interpretation")
+        workspace.windows.removeAll { $0.id == "projectCode" }
+        _ = await workspaceCoordinator.refresh(processes: [], screens: [screen], preferences: workspacePreferences)
+        check(workspace.frame("oldCode") == oldCodeFrame && workspace.frame("chrome") == below[2],
+              "Closing the project editor never moves another editor or substitutes a browser")
+
+        let restored = FakeWindowBackend()
+        restored.add("leftTop")
+        restored.add("leftBottom")
+        restored.add("unrelatedRight", x: 800)
+        restored.add("restoredCode", x: 800, app: AppTarget.codeID)
+        let untouched = restored.frame("unrelatedRight")
+        let restoredCoordinator = WindowCoordinator(ledgerFile: directory.appendingPathComponent("restored-code.json"), backend: restored)
+        _ = await restoredCoordinator.refresh(processes: [], screens: [screen], preferences: workspacePreferences, force: true)
+        check(restored.frame("restoredCode") == right[2] && restored.frame("unrelatedRight") == untouched,
+              "After relaunch or permission grant, recover the left terminal pair and place VS Code across the right half")
+
+        let four = FakeWindowBackend()
+        for id in ["1", "2", "3", "4"] { four.add(id) }
+        four.add("browser", app: "com.apple.Safari")
+        let browserBefore = four.frame("browser")
+        let fourCoordinator = WindowCoordinator(ledgerFile: directory.appendingPathComponent("four-browser.json"), backend: four)
+        _ = await fourCoordinator.refresh(processes: [], screens: [screen], preferences: Preferences())
+        check(four.frame("4") == slots[3] && four.frame("browser") == browserBefore, "Four terminals retain four quarters rather than reserving a browser half")
+        var codeFour = Preferences()
+        codeFour.workspaceMode = .codeRight
+        _ = four.move(four.windows.first { $0.id == "4" }!, to: CGRect(x: 800, y: 80, width: 300, height: 300))
+        _ = await fourCoordinator.refresh(processes: [], screens: [screen], preferences: codeFour, force: true)
+        check(four.frame("4") == slots[3], "Code mode must not replace a four-terminal grid with an editor workspace")
+
+        let editorOnly = FakeWindowBackend()
+        editorOnly.add("unrelated", x: 800)
+        editorOnly.add("editor", x: 800, app: AppTarget.codeID)
+        let unrelatedBefore = editorOnly.frame("unrelated")
+        let editorCoordinator = WindowCoordinator(ledgerFile: directory.appendingPathComponent("editor-only.json"), backend: editorOnly)
+        _ = await editorCoordinator.refresh(processes: [], screens: [screen], preferences: codeFour, force: true)
+        check(editorOnly.frame("editor") == right[2] && editorOnly.frame("unrelated") == unrelatedBefore,
+              "Editor keeps its right-hand slot when project terminals are minimized or unavailable")
+        print("Passed \(checks) automation checks including both browser layouts, preferred browser, extra windows, pause and four-terminal regression.")
     }
 }

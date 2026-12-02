@@ -33,8 +33,9 @@ For a faster local build:
 
     ARCHITECTURES=arm64 bash build-app.sh
 
-An ad-hoc signature is used by default. It is suitable for local testing, not public distribution.
-Accessibility consent may need to be re-enabled after rebuilding an ad-hoc-signed application.
+The build script selects a valid Apple Development / Developer ID identity from the keychain,
+or uses the explicit SIGNING_IDENTITY. Keep this identity stable across rebuilds.
+Ad-hoc signing requires an explicit SIGNING_IDENTITY=- and may invalidate privacy consent.
 The app never grants or resets macOS permissions itself.
 
 ## Before a public release
