@@ -11,6 +11,8 @@ enum Preview {
         let model = LayoutModel(store: PreferencesStore(directory: root),
                                 shellFile: root.appendingPathComponent(".zshrc"), monitoringEnabled: false)
         model.showWelcome = false
+        model.trusted = true
+        model.preferences.workspaceMode = .projectDesk
         model.preferences.language = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "en"
         let welcome = CommandLine.arguments.count > 3 && CommandLine.arguments[3] == "welcome"
         let folders = CommandLine.arguments.count > 3 && CommandLine.arguments[3] == "folders"
@@ -31,10 +33,10 @@ enum Preview {
         }.environmentObject(model)
             .environment(\.locale, Locale(identifier: model.preferences.language))
             .environment(\.layoutDirection, model.isRTL ? .rightToLeft : .leftToRight)
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(CommandLine.arguments.contains("light") ? .light : .dark)
         let host = NSHostingView(rootView: content)
         let size = welcome ? NSSize(width: 502, height: 500) : folders ? NSSize(width: 640, height: 560)
-            : NSSize(width: 800, height: 780)
+            : NSSize(width: CommandLine.arguments.count > 4 ? Double(CommandLine.arguments[4]) ?? 800 : 800, height: 860)
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                               backing: .buffered, defer: false)
         window.contentView = host

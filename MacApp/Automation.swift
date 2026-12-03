@@ -85,7 +85,7 @@ struct NativeWindowBackend: WindowBackend {
                 // Code does not expose AXWindowNumber. The geometry fallback
                 // becomes ambiguous as soon as two editors share a tile, so
                 // keep its AX identity stable before and after the move.
-                let identity = process.id == AppTarget.codeID ? String(CFHash(element)) : (number.map(String.init) ?? String(CFHash(element)))
+                let identity = [AppTarget.codeID, "com.apple.finder"].contains(process.id) ? String(CFHash(element)) : (number.map(String.init) ?? String(CFHash(element)))
                 let key = "\(process.id):\(process.pid):\(process.launched):\(identity)"
                 let title = WindowManager.attribute(element, kAXTitleAttribute as CFString) as? String ?? ""
                 let document = WindowManager.attribute(element, kAXDocumentAttribute as CFString) as? String
@@ -161,6 +161,7 @@ actor WindowCoordinator {
     private var quickWindowNumbers: [Int] = []
     private var workspaceBrowserID: String?
     private var workspaceCompanionWindowID: String?
+    private var projectCompanionIDs: [String: String] = [:]
     private var nextOrder = 0
     private var lastSignature: [String] = []
     private var lastOptions: String?
@@ -285,13 +286,32 @@ actor WindowCoordinator {
                     browser = matching.first { $0.app == workspaceBrowserID && AppTarget.isBrowser($0.app) }
                         ?? matching.first { AppTarget.isBrowser($0.app) }
                 }
-                let useWorkspace = preferences.preset == .grid && preferences.workspaceMode != .terminalsOnly
+                let useWorkspace = preferences.preset == .grid && preferences.workspaceMode != .terminalsOnly && preferences.workspaceMode != .projectDesk
                     && (quickTerminals.count == 2 || terminals.count == 2 || recoverCodePair || (preferences.workspaceMode == .codeRight && terminals.count < 2))
                     && (browser != nil || preferences.workspaceMode == .codeRight)
                 let frames = useWorkspace ? preferences.workspaceMode.rectangles(in: display.usable, gap: preferences.gap)
                     : preferences.preset.rectangles(in: display.usable, gap: preferences.gap)
                 var placements = useWorkspace ? Array(zip(workspaceTerminals.prefix(2), frames.prefix(2))) : Array(zip(matching, frames))
                 if useWorkspace, let browser { placements.append((browser, frames[2])) }
+                if preferences.workspaceMode == .projectDesk && preferences.preset == .grid && quickWindowNumbers.count != 4 {
+                    // A missing/closed companion never shifts another app into its slot.
+                    // Known project IDs prevent moving an unrelated editor or Finder window.
+                    let projectFrames = preferences.workspaceMode.rectangles(in: display.usable, gap: preferences.gap)
+                    let terminal = quickTerminals.first ?? (terminals.count == 1 ? terminals.first : nil)
+                    placements = []
+                    if let terminal {
+                        placements.append((terminal, projectFrames[0]))
+                        if let browser { placements.append((browser, projectFrames[1])) }
+                        for (app, slot) in [(AppTarget.codeID, 2), ("com.apple.finder", 3)] {
+                            let companion = projectCompanionIDs[app].flatMap { id in matching.first { $0.id == id } }
+                                ?? (projectCompanionIDs[app] == nil ? matching.first { $0.app == app } : nil)
+                            if let companion { placements.append((companion, projectFrames[slot])) }
+                        }
+                    }
+                }
+                if preferences.workspaceMode == .projectDesk && preferences.preset == .grid && quickWindowNumbers.count == 4 {
+                    placements = Array(zip(quickTerminals, preferences.preset.rectangles(in: display.usable, gap: preferences.gap)))
+                }
                 for (window, frame) in placements {
                     if lease?.isCancelled == true { break }
                     if originals[window.id] == nil { originals[window.id] = window }
@@ -323,10 +343,11 @@ actor WindowCoordinator {
     }
 
     // Record text sizing done by the launcher so polling never enlarges it twice.
-    func adoptQuickWindows(numbers: [Int], processes: [ManagedProcess], zoomSteps: Int, browserAppID: String? = nil, companionWindowID: String? = nil) throws {
+    func adoptQuickWindows(numbers: [Int], processes: [ManagedProcess], zoomSteps: Int, browserAppID: String? = nil, companionWindowID: String? = nil, projectCompanionIDs: [String: String] = [:]) throws {
         quickWindowNumbers = numbers
         workspaceBrowserID = browserAppID
         workspaceCompanionWindowID = companionWindowID
+        self.projectCompanionIDs = projectCompanionIDs
         for window in backend.scan(processes) where window.app == "com.apple.Terminal" && window.number.map(numbers.contains) == true {
             for _ in 0..<ledger.remaining(for: window.id, target: zoomSteps) { ledger.didZoom(window.id) }
         }
@@ -389,7 +410,7 @@ enum CodeWorkspaceLauncher {
 
     // Run through Launch Services so this probe uses the actual GUI's TCC grant.
     // Only the uniquely named disposable project window is ever closed.
-    @MainActor static func testNewWindow() async throws -> [String: Any] {
+    @MainActor static func testNewWindow(mode: WorkspaceMode = .codeRight) async throws -> [String: Any] {
         guard AXIsProcessTrusted(), let screen = NSScreen.screens.first else {
             throw NSError(domain: "CodeWorkspaceTest", code: 1, userInfo: [NSLocalizedDescriptionKey: "GUI Accessibility permission is required."])
         }
@@ -406,7 +427,7 @@ enum CodeWorkspaceLauncher {
         let existing = rawWindows().map { ($0, WindowManager.frame($0), WindowManager.attribute($0, kAXMinimizedAttribute as CFString) as? Bool) }
         let visible = screen.visibleFrame
         let bounds = CGRect(x: visible.minX, y: screen.frame.maxY - visible.maxY, width: visible.width, height: visible.height)
-        let target = WorkspaceMode.codeRight.rectangles(in: bounds, gap: 12)[2]
+        let target = mode.rectangles(in: bounds, gap: 12)[2]
         let result = try await open(directory: root, frame: target, language: "en")
         guard let id = result.windowID, result.warning == nil else {
             throw NSError(domain: "CodeWorkspaceTest", code: 2, userInfo: [NSLocalizedDescriptionKey: result.warning ?? "No new editor window found."])
@@ -516,6 +537,60 @@ enum CodeWorkspaceLauncher {
         guard process.terminationStatus == 0 else {
             throw NSError(domain: "CodeWorkspace", code: 3, userInfo: [NSLocalizedDescriptionKey: String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)])
         }
+    }
+}
+
+enum FinderWorkspaceLauncher {
+    @MainActor static func open(directory: URL, frame: CGRect) async throws -> String? {
+        // Match “open .” through Launch Services; no extra Finder Automation grant.
+        guard NSWorkspace.shared.open(directory) else {
+            throw NSError(domain: "FinderWorkspace", code: 1, userInfo: [NSLocalizedDescriptionKey: "The folder could not be opened in Finder."])
+        }
+        guard AXIsProcessTrusted() else { return nil }
+        let deadline = Date().addingTimeInterval(5)
+        repeat {
+            let result = await Task.detached { () -> String? in
+                let processes = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").map {
+                    ManagedProcess(id: "com.apple.finder", pid: $0.processIdentifier, launched: $0.launchDate?.timeIntervalSince1970 ?? 0)
+                }
+                let windows = NativeWindowBackend().scan(processes)
+                // Never resize an unrelated Finder window while the requested folder opens.
+                guard let window = windows.first(where: { window in
+                    if let document = window.directory {
+                        return URL(fileURLWithPath: document).resolvingSymlinksInPath().path == directory.resolvingSymlinksInPath().path
+                    }
+                    return window.title == directory.lastPathComponent
+                }), NativeWindowBackend().move(window, to: frame) else { return nil }
+                return window.id
+            }.value
+            if let result { return result }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        } while Date() < deadline
+        throw NSError(domain: "FinderWorkspace", code: 2, userInfo: [NSLocalizedDescriptionKey: "Finder opened the folder but its window could not be positioned."])
+    }
+
+    @MainActor static func testWindow() async throws -> [String: Any] {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("Finder Test O'Brien \(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        guard AXIsProcessTrusted(), let screen = NSScreen.screens.first else { throw NSError(domain: "FinderWorkspaceTest", code: 1) }
+        let v = screen.visibleFrame
+        let bounds = CGRect(x: v.minX, y: screen.frame.maxY - v.maxY, width: v.width, height: v.height)
+        let target = WorkspaceMode.projectDesk.rectangles(in: bounds, gap: 12)[3]
+        guard let id = try await open(directory: directory, frame: target) else { throw NSError(domain: "FinderWorkspaceTest", code: 2) }
+        let processes = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").map {
+            ManagedProcess(id: "com.apple.finder", pid: $0.processIdentifier, launched: $0.launchDate?.timeIntervalSince1970 ?? 0)
+        }
+        guard let window = NativeWindowBackend().scan(processes).first(where: { $0.id == id }), let element = window.element else { throw NSError(domain: "FinderWorkspaceTest", code: 3) }
+        defer {
+            if let button = WindowManager.attribute(element, kAXCloseButtonAttribute as CFString), CFGetTypeID(button) == AXUIElementGetTypeID() {
+                AXUIElementPerformAction(button as! AXUIElement, kAXPressAction as CFString)
+            }
+        }
+        guard window.title == directory.lastPathComponent, abs(window.frame.minX - target.minX) < 24,
+              abs(window.frame.minY - target.minY) < 24, abs(window.frame.width - target.width) < 24,
+              abs(window.frame.height - target.height) < 24 else { throw NSError(domain: "FinderWorkspaceTest", code: 4) }
+        return ["passed": true, "folderVerified": true, "frame": NSStringFromRect(window.frame)]
     }
 }
 
@@ -675,9 +750,9 @@ enum QuickTerminalLauncher {
         guard let screen = NSScreen.screens.first else { throw NSError(domain: "TerminalTest", code: 1) }
         let usable = screen.visibleFrame
         let rect = CGRect(x: usable.minX, y: screen.frame.maxY - usable.maxY, width: usable.width, height: usable.height)
-        for count in [2, 4] {
+        for count in [1, 2, 4] {
             let existingReports = try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.hasPrefix("report-") }
-            let frames = (count == 2 ? LayoutPreset.columns : .grid).rectangles(in: rect, gap: 12)
+            let frames = Array((count == 2 ? LayoutPreset.columns : .grid).rectangles(in: rect, gap: 12).prefix(count))
             let numbers = try open(frames: frames, zoomSteps: 0, workingDirectory: root)
             do {
                 let deadline = Date().addingTimeInterval(5)

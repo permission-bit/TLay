@@ -68,6 +68,18 @@ Zusätzlich gibt es **„2 Terminals links · GitHub rechts“**: gleicher Aufba
 bleiben erhalten. Die App erkennt SSH-/HTTPS-Remotes auch aus Unterordnern und bevorzugt
 `origin`, danach andere GitHub-Remotes. Ohne passenden Remote bleibt es beim normalen
 Browserlayout. Die bisherigen Browser- und VS-Code-Modi bleiben separat auswählbar.
+**„Projekt-Schreibtisch“** ergänzt ein Viererlayout: ein Terminal oben links, GitHub im
+Browser oben rechts, VS Code unten links und Finder unten rechts. Terminal, Editor und
+Finder öffnen denselben gewählten Ordner; ohne GitHub-Remote bleibt es beim Browser.
+Finder wird wie mit `open .` über Launch Services geöffnet. Fehlt eine Begleit-App oder
+deren Freigabe, startet der Rest und die Oberfläche zeigt den unvollständigen Start an.
+Die Ordnerauswahl in der Menüleiste unterstützt dafür auch ein einzelnes Terminal.
+
+Die Oberfläche begrenzt die Inhaltsbreite, passt die Layoutauswahl an die Fenstergröße an
+und zeigt die Auswahl zusätzlich mit einem Häkchen. Projektpfade haben eine sichtbare
+Beschriftung und Validierung; Hell-/Dunkelmodus und RTL verwenden die Systemdarstellung.
+„Arbeitsbereich öffnen“: ⌘⇧↩; „Fenster anordnen“ in der Kopfleiste: ⌘↩.
+
 **„2 Terminals links · VS Code rechts“** öffnet stattdessen ein neues VS-Code-Fenster rechts
 mit genau dem Arbeitsordner der beiden Terminals. Der Modus ist in der Haupt-GUI und im
 Menü auswählbar. Andere VS-Code-Fenster werden nicht für dieses Projekt umgenutzt.

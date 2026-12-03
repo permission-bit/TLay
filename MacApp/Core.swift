@@ -19,9 +19,10 @@ enum LayoutPreset: String, Codable, CaseIterable {
 }
 
 enum WorkspaceMode: String, Codable, CaseIterable {
-    case browserBelow, browserRight, codeRight, terminalsOnly, githubRight
+    case browserBelow, browserRight, codeRight, terminalsOnly, githubRight, projectDesk
+    var terminalCount: Int { self == .projectDesk ? 1 : 2 }
     var launchTitle: String {
-        self == .codeRight ? "2 Terminals + VS Code" : self == .githubRight ? "2 Terminals + GitHub" : "2 Terminals + Browser"
+        self == .projectDesk ? "Terminal + GitHub + VS Code + Finder" : self == .codeRight ? "2 Terminals + VS Code" : self == .githubRight ? "2 Terminals + GitHub" : "2 Terminals + Browser"
     }
     func title(language: String) -> String {
         switch self {
@@ -29,6 +30,7 @@ enum WorkspaceMode: String, Codable, CaseIterable {
         case .browserRight: return language == "de" ? "2 Terminals links · Browser rechts" : "2 terminals left · browser right"
         case .codeRight: return language == "de" ? "2 Terminals links · VS Code rechts" : "2 terminals left · VS Code right"
         case .githubRight: return language == "de" ? "2 Terminals links · GitHub rechts" : "2 terminals left · GitHub right"
+        case .projectDesk: return language == "de" ? "Projekt-Schreibtisch" : "Project desktop"
         case .terminalsOnly: return language == "de" ? "Nur Terminals" : "Terminals only"
         }
     }
@@ -39,6 +41,18 @@ enum WorkspaceMode: String, Codable, CaseIterable {
         case .browserBelow: return [quarters[0], quarters[1], quarters[2].union(quarters[3])]
         case .browserRight, .codeRight, .githubRight: return [quarters[0], quarters[2], quarters[1].union(quarters[3])]
         case .terminalsOnly: return LayoutPreset.columns.rectangles(in: screen, gap: gap)
+        case .projectDesk: return quarters
+        }
+    }
+    func detail(language: String) -> String {
+        let german = language == "de"
+        switch self {
+        case .browserBelow: return german ? "Browser in der unteren Hälfte" : "Browser across the lower half"
+        case .browserRight: return german ? "Browser neben zwei Terminals" : "Browser beside two terminals"
+        case .codeRight: return german ? "Editor im gleichen Ordner" : "Editor in the same folder"
+        case .githubRight: return german ? "GitHub-Repository im Browser" : "GitHub repository in the browser"
+        case .terminalsOnly: return german ? "Zwei Terminals nebeneinander" : "Two terminals side by side"
+        case .projectDesk: return "Terminal · GitHub · VS Code · Finder"
         }
     }
 }

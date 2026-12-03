@@ -14,12 +14,13 @@ final class ApplicationDelegate: NSObject, NSApplicationDelegate {
         statusMenu = NativeStatusMenu(model: model, openSettings: openSettings)
     }
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if CommandLine.arguments.contains("--test-code-workspace") {
+        if CommandLine.arguments.contains("--test-code-workspace") || CommandLine.arguments.contains("--test-finder-workspace") {
             Task { @MainActor in
                 var report: [String: Any]
-                do { report = try await CodeWorkspaceLauncher.testNewWindow() }
+                let finder = CommandLine.arguments.contains("--test-finder-workspace")
+                do { report = try await finder ? FinderWorkspaceLauncher.testWindow() : CodeWorkspaceLauncher.testNewWindow(mode: CommandLine.arguments.contains("--project-quarter") ? .projectDesk : .codeRight) }
                 catch { report = ["passed": false, "error": error.localizedDescription] }
-                let file = PreferencesStore.standard.directory.appendingPathComponent("code-launch-test.json")
+                let file = PreferencesStore.standard.directory.appendingPathComponent(finder ? "finder-launch-test.json" : "code-launch-test.json")
                 if let data = try? JSONSerialization.data(withJSONObject: report, options: [.sortedKeys]) {
                     try? data.write(to: file, options: .atomic)
                 }
@@ -94,7 +95,7 @@ struct TerminalLayoutApp: App {
                 exit(1)
             }
         }
-        if CommandLine.arguments.contains("--test-code-workspace") {
+        if CommandLine.arguments.contains("--test-code-workspace") || CommandLine.arguments.contains("--test-finder-workspace") {
             _model = StateObject(wrappedValue: LayoutModel(monitoringEnabled: false))
         } else if CommandLine.arguments.contains("--arrange-once") || CommandLine.arguments.contains("--arrange-code-once") {
             let launchModel = LayoutModel()
@@ -298,7 +299,7 @@ final class LayoutModel: ObservableObject {
         }
     }
     func openTerminals(count: Int, workingDirectory: URL) {
-        guard !busy, !isInteracting, count == 2 || count == 4 else { return }
+        guard !busy, !isInteracting, count == 2 || count == 4 || (count == 1 && preferences.workspaceMode == .projectDesk) else { return }
         guard WorkingDirectoryInput.isDirectory(workingDirectory) else {
             statusKey = "error"
             detail = preferences.language == "de" ? "Der Arbeitsordner existiert nicht." : "The working folder does not exist."
@@ -318,13 +319,14 @@ final class LayoutModel: ObservableObject {
         busy = true
         statusKey = "arranging"
         detail = ""
-        let withBrowser = count == 2 && preferences.workspaceMode != .terminalsOnly && preferences.preset == .grid
-        preferences.preset = withBrowser || count == 4 ? .grid : .columns
+        let project = count == 1 && preferences.workspaceMode == .projectDesk
+        let withBrowser = count == 2 && ![WorkspaceMode.terminalsOnly, .projectDesk].contains(preferences.workspaceMode) && preferences.preset == .grid
+        preferences.preset = project || withBrowser || count == 4 ? .grid : .columns
         if !preferences.selectedApps.contains("com.apple.Terminal") { preferences.selectedApps.append("com.apple.Terminal") }
         let usable = screen.visibleFrame
         let frame = CGRect(x: usable.minX, y: primary.frame.maxY - usable.maxY, width: usable.width, height: usable.height)
         let workspaceFrames = preferences.workspaceMode.rectangles(in: frame, gap: preferences.gap)
-        let frames = withBrowser ? Array(workspaceFrames.prefix(2)) : preferences.preset.rectangles(in: frame, gap: preferences.gap)
+        let frames = project ? Array(workspaceFrames.prefix(1)) : withBrowser ? Array(workspaceFrames.prefix(2)) : preferences.preset.rectangles(in: frame, gap: preferences.gap)
         let steps = preferences.enlargeText ? preferences.zoomSteps : 0
         let workspaceMode = preferences.workspaceMode
         let language = preferences.language
@@ -338,8 +340,22 @@ final class LayoutModel: ObservableObject {
             }
             do {
                 var editorResult: CodeWorkspaceLauncher.Result?
-                let browserID: String?
-                if withBrowser && workspaceMode == .codeRight {
+                var browserID: String?
+                var companions: [String: String] = [:]
+                var warnings: [String] = []
+                if project {
+                    companions = [AppTarget.codeID: "", "com.apple.finder": ""]
+                    let repository = await Task.detached { GitHubRepository.url(in: workingDirectory) }.value
+                    do { browserID = try await BrowserWorkspaceLauncher.open(frame: workspaceFrames[1], url: repository) }
+                    catch { warnings.append(error.localizedDescription) }
+                    do {
+                        editorResult = try await CodeWorkspaceLauncher.open(directory: workingDirectory, frame: workspaceFrames[2], language: language)
+                        companions[AppTarget.codeID] = editorResult?.windowID ?? ""
+                    } catch { warnings.append(error.localizedDescription) }
+                    do { companions["com.apple.finder"] = try await FinderWorkspaceLauncher.open(directory: workingDirectory, frame: workspaceFrames[3]) ?? "" }
+                    catch { warnings.append(error.localizedDescription) }
+                    requestWindowAccess = !trusted
+                } else if withBrowser && workspaceMode == .codeRight {
                     editorResult = try await CodeWorkspaceLauncher.open(directory: workingDirectory, frame: workspaceFrames[2], language: language)
                     requestWindowAccess = !trusted
                     browserID = AppTarget.codeID
@@ -357,9 +373,10 @@ final class LayoutModel: ObservableObject {
                 let processes = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Terminal").map {
                     ManagedProcess(id: "com.apple.Terminal", pid: $0.processIdentifier, launched: $0.launchDate?.timeIntervalSince1970 ?? 0)
                 }
-                try await coordinator.adoptQuickWindows(numbers: numbers, processes: processes, zoomSteps: steps, browserAppID: browserID, companionWindowID: editorResult?.windowID)
-                statusKey = editorResult?.warning == nil ? "arranged" : "partial"
-                if let warning = editorResult?.warning { detail = warning }
+                try await coordinator.adoptQuickWindows(numbers: numbers, processes: processes, zoomSteps: steps, browserAppID: browserID, companionWindowID: editorResult?.windowID, projectCompanionIDs: companions)
+                if let warning = editorResult?.warning { warnings.append(warning) }
+                statusKey = warnings.isEmpty ? "arranged" : "partial"
+                detail = warnings.joined(separator: "\n")
                 busy = false
             } catch {
                 statusKey = "error"
@@ -470,6 +487,9 @@ final class LayoutModel: ObservableObject {
             let companions = preferences.workspaceMode == .codeRight ? [AppTarget.codeID] : AppTarget.browsers.map(\.id)
             for id in companions where !appIDs.contains(id) { appIDs.append(id) }
             if let id = workspaceBrowserAppID, !appIDs.contains(id) { appIDs.append(id) }
+            if preferences.workspaceMode == .projectDesk {
+                for id in [AppTarget.codeID, "com.apple.finder"] where !appIDs.contains(id) { appIDs.append(id) }
+            }
         }
         let processes = appIDs.flatMap { id in
             NSRunningApplication.runningApplications(withBundleIdentifier: id).map {
@@ -676,7 +696,9 @@ final class NativeStatusMenu: NSObject, NSMenuDelegate {
                     throw NSError(domain: "MenuTest", code: 2, userInfo: [NSLocalizedDescriptionKey: "A custom input view remains inside the system menu."])
                 }
             }
-            let count = cycle.isMultiple(of: 2) ? 2 : 4
+            let count = [1, 2, 4][cycle % 3]
+            model.preferences.workspaceMode = count == 1 ? .projectDesk : .browserBelow
+            controller.rebuild()
             guard let submenu = controller.menu.items.compactMap(\.submenu).first(where: { $0.items.contains { $0.action == #selector(enterFolder(_:)) && $0.tag == count } }),
                   let index = submenu.items.firstIndex(where: { $0.action == #selector(enterFolder(_:)) }) else { throw NSError(domain: "MenuTest", code: 3) }
             // Exercise the real Enter-folder menu action, not the window constructor.
@@ -695,7 +717,7 @@ final class NativeStatusMenu: NSObject, NSMenuDelegate {
                 throw NSError(domain: "MenuTest", code: 6, userInfo: [NSLocalizedDescriptionKey: "Enter did not launch exactly once with the completed folder and chosen terminal count."])
             }
         }
-        print("PASS: 10 real Enter-folder actions for 2/4 terminals, live suggestions, click completion, suggestions hidden for exact folders, Enter launches exactly once, interaction guards released.")
+        print("PASS: 10 real Enter-folder actions for 1/2/4 terminals, live suggestions, click completion, suggestions hidden for exact folders, Enter launches exactly once, interaction guards released.")
     }
 
     private let model: LayoutModel
@@ -769,7 +791,7 @@ final class NativeStatusMenu: NSObject, NSMenuDelegate {
         addLaunchMenu(count: 4, title: model.t("newFourTerminals"))
         let twoTitle = model.preferences.preset == .grid && model.preferences.workspaceMode != .terminalsOnly
             ? (german ? "\(model.preferences.workspaceMode.launchTitle) öffnen" : "Open \(model.preferences.workspaceMode.launchTitle)") : model.t("newTwoTerminals")
-        addLaunchMenu(count: 2, title: twoTitle)
+        addLaunchMenu(count: model.preferences.workspaceMode.terminalCount, title: twoTitle)
         let modes = NSMenu()
         modes.autoenablesItems = false
         for (index, mode) in WorkspaceMode.allCases.enumerated() {
@@ -805,7 +827,7 @@ final class NativeStatusMenu: NSObject, NSMenuDelegate {
         let enter = item(german ? "Ordner eingeben …" : "Enter folder…", action: #selector(enterFolder(_:)), in: submenu)
         enter.tag = count
         _ = item(WorkingDirectoryInput.resolve(folderInput).path, in: submenu)
-        let start = item(german ? "\(count) Terminals starten" : "Start \(count) terminals", action: #selector(launchFromItem(_:)), in: submenu)
+        let start = item(german ? "\(count) \(count == 1 ? "Terminal" : "Terminals") starten" : "Start \(count) \(count == 1 ? "terminal" : "terminals")", action: #selector(launchFromItem(_:)), in: submenu)
         start.tag = count
         start.isEnabled = WorkingDirectoryInput.isDirectory(WorkingDirectoryInput.resolve(folderInput))
         submenu.addItem(.separator())
@@ -1099,14 +1121,16 @@ struct ContentView: View {
                     appsCard
                     folderCard
                     promptCard
+                    resetRow
                 }
-                .padding(28)
+                .frame(maxWidth: 960)
+                .padding(24)
+                .frame(maxWidth: .infinity)
                 .disabled(model.busy)
             }
             footer
         }
         .background(Color(nsColor: .windowBackgroundColor))
-        .tint(.blue)
         .frame(minWidth: 710, minHeight: 640)
         .sheet(isPresented: $model.showWelcome) { WelcomeView().environmentObject(model) }
         .sheet(isPresented: $model.showOverview) { FolderOverview().environmentObject(model) }
@@ -1118,17 +1142,21 @@ struct ContentView: View {
     }
     private var header: some View {
         HStack(spacing: 14) {
-            AppMark(size: 44)
+            AppMark(size: 36)
             VStack(alignment: .leading, spacing: 4) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("Terminal Layout").font(.system(size: 22, weight: .semibold, design: .rounded))
+                    Text("Terminal Layout").font(.title3.weight(.semibold))
                     Text("v\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
-                Text(model.t("tagline")).font(.subheadline).foregroundStyle(.secondary)
+                Text(model.t("tagline")).font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
+            Button { model.applyLayout() } label: {
+                Label(model.t("arrange"), systemImage: "rectangle.3.group")
+            }
+            .disabled(model.busy).keyboardShortcut(.return, modifiers: .command)
             Menu {
                 ForEach(Language.all) { language in
                     Button { model.preferences.language = language.id } label: {
@@ -1142,8 +1170,12 @@ struct ContentView: View {
             .fixedSize()
             .accessibilityLabel(model.t("language"))
         }
-        .padding(.horizontal, 28).padding(.top, 28).padding(.bottom, 22)
+        .controlSize(.regular)
+        .frame(maxWidth: 960)
+        .padding(.horizontal, 24).padding(.vertical, 16)
+        .frame(maxWidth: .infinity)
         .background(.regularMaterial)
+        .overlay(alignment: .bottom) { Divider() }
     }
     private var permissionBanner: some View {
         HStack(spacing: 14) {
@@ -1201,43 +1233,77 @@ struct ContentView: View {
     private var workspaceCard: some View {
         let german = model.preferences.language == "de"
         let directory = WorkingDirectoryInput.resolve(workspaceFolder)
-        return SettingsCard(title: german ? "Zwei Terminals mit Browser oder VS Code" : "Two terminals with a browser or VS Code",
-                            subtitle: german ? "VS Code öffnet denselben Arbeitsordner. Der GitHub-Modus öffnet dessen Repository, falls hinterlegt."
-                            : "VS Code opens the same working folder. GitHub mode opens its repository when configured.") {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 180))], spacing: 12) {
-                ForEach([WorkspaceMode.browserBelow, .browserRight, .codeRight, .githubRight], id: \.self) { mode in
+        let valid = WorkingDirectoryInput.isDirectory(directory)
+        return SettingsCard(title: german ? "Arbeitsbereich öffnen" : "Open a workspace",
+                            subtitle: german ? "Layout wählen und alle Fenster im gewünschten Projektordner öffnen."
+                            : "Choose a layout and open your project in the apps you need.") {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 275))], spacing: 10) {
+                ForEach([WorkspaceMode.browserBelow, .browserRight, .codeRight, .githubRight, .projectDesk, .terminalsOnly], id: \.self) { mode in
                     Button {
                         model.preferences.workspaceMode = mode
                         model.preferences.preset = .grid
                     } label: {
-                        VStack(spacing: 8) {
-                            WorkspacePreview(mode: mode).frame(height: 76)
-                            Text(mode.title(language: model.preferences.language)).font(.caption)
+                        HStack(spacing: 12) {
+                            WorkspacePreview(mode: mode).frame(width: 76, height: 50)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(mode.title(language: model.preferences.language)).font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                Text(mode.detail(language: model.preferences.language)).font(.caption).foregroundStyle(.secondary)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Image(systemName: model.preferences.workspaceMode == mode ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(model.preferences.workspaceMode == mode ? Color.accentColor : Color.secondary)
                         }
-                        .padding(12).frame(maxWidth: .infinity)
+                        .padding(12).frame(maxWidth: .infinity, minHeight: 82, alignment: .leading)
                         .background(model.preferences.workspaceMode == mode ? Color.accentColor.opacity(0.1) : Color.primary.opacity(0.03),
                                     in: RoundedRectangle(cornerRadius: 12))
-                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(model.preferences.workspaceMode == mode ? Color.accentColor : Color.clear))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(model.preferences.workspaceMode == mode ? Color.accentColor : Color(nsColor: .separatorColor)))
+                        .contentShape(RoundedRectangle(cornerRadius: 12))
                     }.buttonStyle(.plain)
+                        .accessibilityLabel(mode.title(language: model.preferences.language))
+                        .accessibilityHint(mode.detail(language: model.preferences.language))
+                        .accessibilityAddTraits(model.preferences.workspaceMode == mode ? .isSelected : [])
                 }
             }
-            TextField(german ? "Arbeitsordner, z. B. TerminalLayout oder ~/dev/cam" : "Working folder, e.g. TerminalLayout or ~/dev/cam", text: $workspaceFolder)
-                .textFieldStyle(.roundedBorder)
-            Text(directory.path).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-            HStack {
-                Button(german ? "Ordner auswählen …" : "Choose folder…") {
+            Divider()
+            VStack(alignment: .leading, spacing: 8) {
+                Text(german ? "Projektordner" : "Project folder").font(.subheadline.weight(.medium))
+                HStack {
+                    TextField(german ? "Ordnername oder Pfad" : "Folder name or path", text: $workspaceFolder)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel(german ? "Projektordner" : "Project folder")
+                        .onSubmit { if valid && !model.busy { launchWorkspace(directory) } }
+                    Button(german ? "Auswählen …" : "Choose…") {
                     model.browseWorkingDirectory(initial: directory) { selected in
                         if let selected { workspaceFolder = selected.path }
                     }
+                    }
                 }
+                Label(valid ? directory.path : (german ? "Dieser Ordner wurde nicht gefunden." : "This folder could not be found."),
+                      systemImage: valid ? "folder" : "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(valid ? Color.secondary : Color.orange)
+                    .textSelection(.enabled).lineLimit(2).truncationMode(.middle)
+                    .help(directory.path)
+            }
+            HStack {
+                Text(german ? "venv wird automatisch aktiviert, falls vorhanden." : "Activates a virtual environment when available.")
+                    .font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button(german ? "\(model.preferences.workspaceMode.launchTitle) öffnen" : "Open \(model.preferences.workspaceMode.launchTitle)") {
-                    if model.preferences.workspaceMode == .terminalsOnly { model.preferences.workspaceMode = .browserBelow }
-                    model.preferences.preset = .grid
-                    model.openTerminals(count: 2, workingDirectory: directory)
-                }.buttonStyle(.borderedProminent).disabled(!WorkingDirectoryInput.isDirectory(directory))
+                Button { launchWorkspace(directory) } label: {
+                    HStack {
+                        if model.busy { ProgressView().controlSize(.small) }
+                        Text(german ? "Arbeitsbereich öffnen" : "Open workspace")
+                        Image(systemName: "arrow.up.forward")
+                    }
+                }.buttonStyle(.borderedProminent).controlSize(.large).disabled(!valid || model.busy)
+                    .keyboardShortcut(.return, modifiers: [.command, .shift])
+                    .help(model.preferences.workspaceMode.launchTitle)
             }
         }
+    }
+    private func launchWorkspace(_ directory: URL) {
+        model.preferences.preset = .grid
+        model.openTerminals(count: model.preferences.workspaceMode.terminalCount, workingDirectory: directory)
     }
     private var automationCard: some View {
         SettingsCard(title: model.t("background"), subtitle: model.t("backgroundHint")) {
@@ -1343,7 +1409,8 @@ struct ContentView: View {
     private var footer: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Circle().fill(model.trusted ? Color.green : Color.orange).frame(width: 7, height: 7)
+                Image(systemName: model.statusKey == "error" || model.statusKey == "partial" || !model.trusted ? "exclamationmark.triangle" : model.busy ? "clock" : model.statusKey == "arranged" ? "checkmark.circle" : "info.circle")
+                    .foregroundStyle(model.statusKey == "error" ? Color.red : model.statusKey == "partial" || !model.trusted ? Color.orange : Color.secondary)
                 Text(model.t(model.statusKey)).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.updatesFrequently)
                 Spacer()
@@ -1354,22 +1421,15 @@ struct ContentView: View {
                 if model.canUndo {
                     Button(model.t("undoLayout")) { model.undoLayout() }.disabled(model.busy)
                 }
-                Button { model.applyLayout() } label: {
-                    HStack {
-                        if model.busy { ProgressView().controlSize(.small) }
-                        Text(model.t("arrange"))
-                    }
-                }
-                .buttonStyle(.borderedProminent).controlSize(.large)
-                .keyboardShortcut(.return, modifiers: .command).disabled(model.busy)
             }
             if !model.detail.isEmpty {
-                Text(model.detail).font(.caption).foregroundStyle(.red).textSelection(.enabled)
+                Text(model.detail).font(.caption).foregroundStyle(model.statusKey == "error" ? Color.red : Color.secondary).textSelection(.enabled)
             }
-            Divider()
-            resetRow
         }
-        .padding(.horizontal, 28).padding(.vertical, 18).background(.regularMaterial)
+        .frame(maxWidth: 960)
+        .padding(.horizontal, 24).padding(.vertical, 12)
+        .frame(maxWidth: .infinity).background(.regularMaterial)
+        .overlay(alignment: .top) { Divider() }
         .disabled(model.busy)
     }
 }
@@ -1484,7 +1544,11 @@ struct WorkspacePreview: View {
         GeometryReader { proxy in
             ZStack(alignment: .topLeading) {
                 ForEach(Array(mode.rectangles(in: CGRect(origin: .zero, size: proxy.size), gap: 4).enumerated()), id: \.offset) { index, rect in
-                    RoundedRectangle(cornerRadius: 4).fill(index == 2 ? Color.teal.opacity(0.7) : Color.accentColor.opacity(0.6))
+                    let symbol = mode == .projectDesk ? ["terminal", "globe", "curlybraces", "folder"][index]
+                        : (mode != .terminalsOnly && index == 2 ? (mode == .codeRight ? "curlybraces" : "globe") : "terminal")
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(symbol == "terminal" ? Color.accentColor.opacity(0.2) : Color.secondary.opacity(0.14))
+                        .overlay { Image(systemName: symbol).font(.system(size: mode == .projectDesk ? 8 : 10, weight: .medium)).foregroundStyle(.primary) }
                         .frame(width: rect.width, height: rect.height).offset(x: rect.minX, y: rect.minY)
                 }
             }
@@ -1524,7 +1588,7 @@ struct SettingsCard<Content: View>: View {
             content
         }
         .padding(20).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.primary.opacity(0.06)))
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(nsColor: .separatorColor).opacity(0.45)))
     }
 }

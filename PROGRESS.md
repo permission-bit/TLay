@@ -2,6 +2,8 @@
 
 ## Abgeschlossen
 
+- 2026-12-03, Frontend/Projektlayout: kompaktere Kopf-/Statusleiste, Inhaltsbreite maximal 960 Punkte, adaptive Layoutauswahl mit App-Symbolen, Häkchen und VoiceOver-Auswahlzustand. Sichtbar beschrifteter Projektpfad mit Validierung, System-Akzentfarbe, klare Hauptaktion und Tastaturkürzel. Bestehende Einstellungsfunktionen und native Glas-Menüleiste erhalten.
+- Neuer „Projekt-Schreibtisch“: genau ein Terminal oben links, Browser/GitHub oben rechts, VS Code unten links, Finder unten rechts. Gleicher Ordner in Terminal/Editor/Finder, bestehende GitHub-Erkennung, unabhängige Fehlermeldungen für fehlende Begleit-Apps. Finder über Launch Services wie open .; keine zusätzliche Finder-Automation nötig. Vier-Terminalstarts und bisherige Modi unverändert verfügbar.
 - 2026-12-03: Zusätzlicher Modus „2 Terminals links · GitHub rechts“ in nativer Menüleiste und Haupt-GUI. Öffnet GitHub-Remote des gewählten Ordners in neuem Browser-Tab, bevorzugt origin, erkennt SSH/HTTPS und Unterordner; ohne GitHub-Remote normales Browserlayout. Vorhandene Tabs und sämtliche bisherigen Modi erhalten.
 - Native macOS-Menüleiste; randlose Ordner-Eingabe direkt an der angeklickten Menüposition.
 - Ordner-Vorschläge, Ausblenden bei vollständigem Ordner, Klick/Tab vervollständigt, Enter startet genau einmal.
@@ -33,6 +35,7 @@
 
 ## Aktuelle Arbeit
 
+- Frontend und neues Projektlayout fertig implementiert; visuelle Prüfung und Regressionen bestanden. Apple HIG Layout/Accessibility als Gestaltungsvorgabe geprüft: https://developer.apple.com/design/human-interface-guidelines/layout und https://developer.apple.com/design/human-interface-guidelines/accessibility.
 - 2026-12-03: GitHub-Erweiterung implementiert, getestet und als Universal-App signiert. Isolierter Safari-Live-Test bestätigt neuen GitHub-Tab, unveränderten ursprünglichen Tab und korrekte rechte Anordnung; bisherige Browserlayouts ebenfalls bestanden.
 - Zusätzlicher Live-Test hat eine reale Kennungsänderung beim neuen VS-Code-Fenster aufgedeckt und die Korrektur bestätigt: VS Code verwendet durchgehend seine stabile AX-Identität. GUI-Testbericht: passed=true, folderVerified=true, existingEditorsUnchanged=true, settledFrame=(726,42,702,789).
 - Abschließende Regressionstests und Universal-Build nach Korrektur des Diagnosebefehls und der Erfolgsmeldung bestanden; Signatur außerhalb der Sandbox gültig geprüft.
@@ -42,7 +45,7 @@
 
 ## Offene Aufgaben
 
-- Keine offenen Implementierungs- oder Testaufgaben für die GitHub-Erweiterung.
+- Keine offenen Implementierungs- oder Testschritte für Frontend und Projektlayout.
 
 ## Bekannte Probleme und Grenzen
 
@@ -50,11 +53,18 @@
 - macOS-Freigaben werden ausschließlich vom Benutzer erteilt. CLI-Vertrauensabfragen allein beweisen nicht den GUI-Status.
 - Nicht jedes Verhalten ist für jede Browser-/Monitor-Konfiguration live geprüft. Safari und der vorhandene VS-Code-Arbeitsbereich wurden real getestet.
 - Beide Prozessorarchitekturen sind gebaut; Intel wurde auf diesem Apple-Silicon-Mac nicht physisch getestet.
-- Aktualisierte normale GUI am 2026-12-03 zuletzt PID 12912, trusted=true; vor künftigen Prozessaktionen erneut prüfen.
+- Aktualisierte normale GUI nach Frontend-/Projektlayout-Abschluss zuletzt PID 14242, trusted=true; vor künftigen Prozessaktionen erneut prüfen.
 - Vorhandene Benutzeränderungen im schmutzigen Git-Stand bleiben erhalten.
 
 ## Testergebnisse
 
+- Frontend/Projektlayout: 161 Core-Prüfungen, Model-Integration und 54 Automation-Prüfungen bestanden. Neue Regressionen: feste vier App-Slots, unveränderte fremde Editor-/Finderfenster, geschlossenes/fehlendes Projekt-Editorfenster, pausierte Automatik und vier Terminals trotz Projektmodus.
+- Eigene UI-Vorschauen bei 710/800/1440 Punkten Breite, Hell/Dunkel und arabischer RTL-Darstellung visuell geprüft; keine abgeschnittenen Auswahltexte oder Bedienelemente. Vorschaudateien unter .test-build/workspace-*.png; keine Desktopaufnahme.
+- Live: zehn echte Menü-/Ordneraktionen für 1/2/4 Terminals; jeweilige Terminalstarts mit aktivierter .venv, Pfad mit Apostroph/Leerzeichen und einzelnem sauberem Prompt bestanden. Alle eigenen Testfenster geschlossen.
+- Finder-GUI-Test: passed=true, folderVerified=true, tatsächlicher rechter unterer Rahmen (726,443,702,389).
+- VS-Code-GUI-Test im neuen linken unteren Viertel: passed=true, folderVerified=true, existingEditorsUnchanged=true, Rahmen (12,442.5,702,388.5). Eigenes Testfenster geschlossen.
+- Bisherige Safari-Modi browserBelow/browserRight/githubRight samt GitHub-Tab und Erhalt des ursprünglichen Tabs erneut live bestanden.
+- Finaler Universal-Build arm64/x86_64 samt gültiger beständiger Signatur abgeschlossen; git diff --check ohne Befund.
 - 2026-12-03: 159 Core-Prüfungen, Model-Integration und 48 Automation-Prüfungen bestanden. Neue Fälle: URL-Normalisierung ohne Zugangsdaten, fremde Hosts ignorieren, fehlender Remote/kein Repository, origin-Vorrang, GitHub-Fallback, Unterordner und Pfade mit Leerzeichen/Apostroph sowie unveränderte unbeteiligte Fenster.
 - 2026-12-03: Live-Safari browserBelow/browserRight/githubRight bestanden; GitHub-Tab und Erhalt des ursprünglichen Tabs überprüft. Eigene Testfenster geschlossen. Universal-Build arm64/x86_64 erfolgreich.
 - 2026-12-03: Finale Signatur valid on disk / satisfies its Designated Requirement; App normal neu geladen, GUI-Freigabe true, git diff --check ohne Befund. Bestehende Layoutauswahl unverändert.

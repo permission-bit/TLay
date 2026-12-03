@@ -149,6 +149,10 @@ enum CoreTests {
         selected.workspaceMode = .githubRight
         try store.save(selected)
         try check(try store.load().workspaceMode == .githubRight, "Additional GitHub layout persists without replacing existing modes")
+        selected.workspaceMode = .projectDesk
+        try store.save(selected)
+        try check(try store.load().workspaceMode == .projectDesk && selected.workspaceMode.terminalCount == 1, "Project desktop persists and launches exactly one terminal")
+        try check(WorkspaceMode.projectDesk.rectangles(in: screen, gap: 12) == LayoutPreset.grid.rectangles(in: screen, gap: 12), "Project desktop uses four fixed non-overlapping quarters")
         for remote in ["git@github.com:owner/repo.git", "ssh://git@github.com/owner/repo.git", "https://github.com/owner/repo.git", "git://github.com/owner/repo", "https://token@github.com/owner/repo.git"] {
             try check(GitHubRepository.webURL(remote: remote)?.absoluteString == "https://github.com/owner/repo", "GitHub remotes normalize to a credential-free web URL")
         }

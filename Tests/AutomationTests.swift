@@ -312,6 +312,39 @@ enum AutomationTests {
         _ = await editorCoordinator.refresh(processes: [], screens: [screen], preferences: codeFour, force: true)
         check(editorOnly.frame("editor") == right[2] && editorOnly.frame("unrelated") == unrelatedBefore,
               "Editor keeps its right-hand slot when project terminals are minimized or unavailable")
-        print("Passed \(checks) automation checks including both browser layouts, preferred browser, extra windows, pause and four-terminal regression.")
+        let project = FakeWindowBackend()
+        for (id, app) in [("terminal", "com.apple.Terminal"), ("browser", "com.apple.Safari"), ("oldEditor", AppTarget.codeID), ("editor", AppTarget.codeID), ("oldFinder", "com.apple.finder"), ("finder", "com.apple.finder")] { project.add(id, app: app) }
+        let terminal = project.windows.first { $0.id == "terminal" }!
+        project.windows[0] = ManagedWindow(id: terminal.id, app: terminal.app, pid: terminal.pid, element: nil, number: 42, title: "", frame: terminal.frame, directory: nil)
+        let projectCoordinator = WindowCoordinator(ledgerFile: directory.appendingPathComponent("project.json"), backend: project)
+        var projectPreferences = Preferences()
+        projectPreferences.enlargeText = false
+        projectPreferences.workspaceMode = .projectDesk
+        let oldEditor = project.frame("oldEditor"), oldFinder = project.frame("oldFinder")
+        try await projectCoordinator.adoptQuickWindows(numbers: [42], processes: [], zoomSteps: 0, browserAppID: "com.apple.Safari", projectCompanionIDs: [AppTarget.codeID: "editor", "com.apple.finder": "finder"])
+        _ = await projectCoordinator.refresh(processes: [], screens: [screen], preferences: projectPreferences, force: true)
+        check(project.frame("terminal") == slots[0] && project.frame("browser") == slots[1] && project.frame("editor") == slots[2] && project.frame("finder") == slots[3], "Project desktop assigns terminal/browser/editor/Finder to fixed quarters")
+        check(project.frame("oldEditor") == oldEditor && project.frame("oldFinder") == oldFinder, "Project desktop preserves unrelated editor and Finder windows")
+        project.windows.removeAll { $0.id == "editor" }
+        _ = await projectCoordinator.refresh(processes: [], screens: [screen], preferences: projectPreferences, force: true)
+        check(project.frame("oldEditor") == oldEditor && project.frame("finder") == slots[3], "Closing the project editor never substitutes an unrelated editor or shifts Finder")
+        projectPreferences.automatic = false
+        let movesBeforePause = project.moves.count
+        _ = await projectCoordinator.refresh(processes: [], screens: [screen], preferences: projectPreferences)
+        check(project.moves.count == movesBeforePause, "Project desktop obeys paused automation")
+        try await projectCoordinator.adoptQuickWindows(numbers: [42], processes: [], zoomSteps: 0, projectCompanionIDs: [AppTarget.codeID: "", "com.apple.finder": "finder"])
+        _ = await projectCoordinator.refresh(processes: [], screens: [screen], preferences: projectPreferences, force: true)
+        check(project.frame("oldEditor") == oldEditor, "An unavailable new editor never falls back to an unrelated open editor")
+        for index in 1...4 {
+            let id = "new\(index)"
+            project.add(id)
+            let last = project.windows.removeLast()
+            project.windows.append(ManagedWindow(id: last.id, app: last.app, pid: last.pid, element: nil, number: index, title: "", frame: last.frame, directory: nil))
+        }
+        let preservedBrowser = project.frame("browser")
+        try await projectCoordinator.adoptQuickWindows(numbers: [1, 2, 3, 4], processes: [], zoomSteps: 0)
+        _ = await projectCoordinator.refresh(processes: [], screens: [screen], preferences: projectPreferences, force: true)
+        check((1...4).allSatisfy { project.frame("new\($0)") == slots[$0 - 1] } && project.frame("browser") == preservedBrowser, "Four-terminal launch still fills four quarters in project mode and preserves companions")
+        print("Passed \(checks) automation checks including browser, VS Code, project desktop, preserved windows, pause and four-terminal regression.")
     }
 }
