@@ -112,9 +112,13 @@ den klassischen Ordnerdialog und startet nach der Bestätigung; standardmäßig 
 Alle neuen Fenster wechseln in den gewählten Ordner und aktivieren eine vorhandene
 `.venv`, `venv`, `env`, `.env` oder eine andere direkt darin liegende Umgebung mit `bin/activate`.
 Nach dem Einrichten werden Login-Text, Startbefehle und die anfängliche Bildschirmausgabe aus
-dem neuen Fenster entfernt. Sichtbar bleibt eine Prompt-Zeile: links `❯`, rechts Benutzer,
-Rechner und aktueller Ordner (`~` im Benutzerordner). Lange Ordnernamen werden bei Platzmangel
+dem neuen Fenster entfernt. Sichtbar bleibt eine rote Prompt-Zeile: links `❯`, rechts nur
+der aktuelle Ordnername, ohne Benutzer-/Rechnerangabe. Auch im Benutzerordner steht dessen
+Name statt `~`. Lange Ordnernamen werden bei Platzmangel
 abgekürzt. Die venv bleibt aktiv, ohne einen zusätzlichen `(venv)`-Präfix einzublenden.
+Neue Terminals erhalten einen fast schwarzen Hintergrund mit leichtem Rotstich, warme rote
+Schrift, einen roten Cursor und Menlo. Die Farben gelten nur für diese Tabs; gespeicherte
+Standardprofile bleiben unverändert. Programm-Ausgaben dürfen weiterhin eigene ANSI-Farben verwenden.
 Innerhalb von drei Sekunden schließt Escape die zuletzt erzeugte Fenstergruppe wieder.
 Die genaue Frist wird unabhängig von der Anzeige geprüft. Während Menüs und Dialoge offen sind,
 werden keine Fensteraktionen ausgeführt. Die Escape-Erkennung ist nur während dieser drei
@@ -208,7 +212,7 @@ Siehe [Apple: Mission Control](https://support.apple.com/en-gb/guide/mac-help/mh
 ## Prompt und Zurücksetzen
 
 „Prompt installieren“ richtet den kurzen zsh-Prompt ein: Eingabe links hinter ❯,
-Benutzer/Rechner/Ordner rechts. Änderungen gelten in neuen Terminalfenstern.
+nur der aktuelle Ordnername rechts, beides in Rot. Änderungen gelten in neuen Terminalfenstern.
 Zsh-Konfigurationen mit exportiertem ZDOTDIR werden berücksichtigt.
 
 **„Auf Werkseinstellungen zurücksetzen“** öffnet einen Bestätigungsdialog. Danach gelten

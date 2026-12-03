@@ -197,7 +197,7 @@ final class LayoutModel: ObservableObject {
         // Once the user has completed setup, keep the compact prompt active for
         // every newly opened zsh terminal. Older builds required a second,
         // easy-to-miss button click here.
-        if preferences.completedWelcome && (try? PromptConfiguration.read(self.shellFile).contains(PromptConfiguration.start)) != true {
+        if preferences.completedWelcome && (try? PromptConfiguration.read(self.shellFile).contains(PromptConfiguration.block)) != true {
             do {
                 try PromptConfiguration.update(file: self.shellFile,
                     backupDirectory: store.directory.appendingPathComponent("Shell Backups"), install: true)
@@ -1379,13 +1379,13 @@ struct ContentView: View {
     private var promptCard: some View {
         SettingsCard(title: model.t("prompt"), subtitle: model.t("promptDetail")) {
             HStack {
-                Text("❯").foregroundStyle(.mint)
-                Text("ls -la").foregroundStyle(.white.opacity(0.9))
+                Text("❯").foregroundStyle(Color(red: 1, green: 0.37, blue: 0.37))
+                Text("ls -la").foregroundStyle(Color(red: 1, green: 0.47, blue: 0.51))
                 Spacer()
-                Text("user@Mac ~").foregroundStyle(.white.opacity(0.4))
+                Text("TerminalLayout").fontWeight(.semibold).foregroundStyle(Color(red: 1, green: 0.37, blue: 0.37))
             }
             .font(.system(size: 13, design: .monospaced)).padding(16)
-            .background(Color(red: 0.075, green: 0.09, blue: 0.12), in: RoundedRectangle(cornerRadius: 10))
+            .background(Color(red: 0.039, green: 0.024, blue: 0.031), in: RoundedRectangle(cornerRadius: 10))
             .environment(\.layoutDirection, .leftToRight)
             HStack(spacing: 14) {
                 Text(model.t("promptBackup")).font(.caption).foregroundStyle(.secondary)

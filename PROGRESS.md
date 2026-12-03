@@ -2,13 +2,14 @@
 
 ## Abgeschlossen
 
+- Cyber-Terminal-Design: rote Prompt-Markierung und ausschließlich aktueller Ordnername rechts, ohne Benutzer-/Rechnername; im Home-Verzeichnis dessen Name statt ~. Dunkler rot-schwarzer Hintergrund, warme rote Text-/Fettschriftfarbe, roter Cursor, Menlo. Nur neu erzeugte Tabs erhalten das Design, gespeicherte Standardprofile bleiben unverändert. GUI-Vorschau und README angepasst; verwaltete alte Prompts werden mit Sicherung migriert.
 - 2026-12-03, Frontend/Projektlayout: kompaktere Kopf-/Statusleiste, Inhaltsbreite maximal 960 Punkte, adaptive Layoutauswahl mit App-Symbolen, Häkchen und VoiceOver-Auswahlzustand. Sichtbar beschrifteter Projektpfad mit Validierung, System-Akzentfarbe, klare Hauptaktion und Tastaturkürzel. Bestehende Einstellungsfunktionen und native Glas-Menüleiste erhalten.
 - Neuer „Projekt-Schreibtisch“: genau ein Terminal oben links, Browser/GitHub oben rechts, VS Code unten links, Finder unten rechts. Gleicher Ordner in Terminal/Editor/Finder, bestehende GitHub-Erkennung, unabhängige Fehlermeldungen für fehlende Begleit-Apps. Finder über Launch Services wie open .; keine zusätzliche Finder-Automation nötig. Vier-Terminalstarts und bisherige Modi unverändert verfügbar.
 - 2026-12-03: Zusätzlicher Modus „2 Terminals links · GitHub rechts“ in nativer Menüleiste und Haupt-GUI. Öffnet GitHub-Remote des gewählten Ordners in neuem Browser-Tab, bevorzugt origin, erkennt SSH/HTTPS und Unterordner; ohne GitHub-Remote normales Browserlayout. Vorhandene Tabs und sämtliche bisherigen Modi erhalten.
 - Native macOS-Menüleiste; randlose Ordner-Eingabe direkt an der angeklickten Menüposition.
 - Ordner-Vorschläge, Ausblenden bei vollständigem Ordner, Klick/Tab vervollständigt, Enter startet genau einmal.
 - 2/4 neue Terminals, korrektes Arbeitsverzeichnis, automatische Aktivierung gebräuchlicher venv-Namen.
-- Sauberer zsh-Prompt ohne Login-/Startausgaben und venv-Präfix; Benutzer/Rechner/Ordner rechts.
+- Sauberer zsh-Prompt ohne Login-/Startausgaben und venv-Präfix; seit Cyber-Design nur der Ordnername rechts.
 - Rückgängig per Escape für 3 Sekunden, Ereignisüberwachung nur innerhalb der Frist.
 - Browser unter zwei Terminals oder rechts neben zwei links gestapelten Terminals.
 - VS Code rechts; ein neues Editorfenster erhält exakt denselben Ordner wie die Terminals.
@@ -35,6 +36,7 @@
 
 ## Aktuelle Arbeit
 
+- Cyber-Design implementiert und an echten Terminalfenstern geprüft; signierte Universal-App erstellt und normal neu geladen. Layout-/venv-/Undo-Logik erhalten.
 - Frontend und neues Projektlayout fertig implementiert; visuelle Prüfung und Regressionen bestanden. Apple HIG Layout/Accessibility als Gestaltungsvorgabe geprüft: https://developer.apple.com/design/human-interface-guidelines/layout und https://developer.apple.com/design/human-interface-guidelines/accessibility.
 - 2026-12-03: GitHub-Erweiterung implementiert, getestet und als Universal-App signiert. Isolierter Safari-Live-Test bestätigt neuen GitHub-Tab, unveränderten ursprünglichen Tab und korrekte rechte Anordnung; bisherige Browserlayouts ebenfalls bestanden.
 - Zusätzlicher Live-Test hat eine reale Kennungsänderung beim neuen VS-Code-Fenster aufgedeckt und die Korrektur bestätigt: VS Code verwendet durchgehend seine stabile AX-Identität. GUI-Testbericht: passed=true, folderVerified=true, existingEditorsUnchanged=true, settledFrame=(726,42,702,789).
@@ -45,7 +47,7 @@
 
 ## Offene Aufgaben
 
-- Keine offenen Implementierungs- oder Testschritte für Frontend und Projektlayout.
+- Keine offenen Implementierungs- oder Testschritte für das Cyber-Terminal-Design.
 
 ## Bekannte Probleme und Grenzen
 
@@ -53,11 +55,14 @@
 - macOS-Freigaben werden ausschließlich vom Benutzer erteilt. CLI-Vertrauensabfragen allein beweisen nicht den GUI-Status.
 - Nicht jedes Verhalten ist für jede Browser-/Monitor-Konfiguration live geprüft. Safari und der vorhandene VS-Code-Arbeitsbereich wurden real getestet.
 - Beide Prozessorarchitekturen sind gebaut; Intel wurde auf diesem Apple-Silicon-Mac nicht physisch getestet.
-- Aktualisierte normale GUI nach Frontend-/Projektlayout-Abschluss zuletzt PID 14242, trusted=true; vor künftigen Prozessaktionen erneut prüfen.
+- Aktualisierte normale GUI nach Cyber-Design-Abschluss zuletzt PID 17664, trusted=true; verwalteter roter Ordner-Prompt in .zshrc nach Neustart bestätigt. Vor künftigen Prozessaktionen erneut prüfen.
 - Vorhandene Benutzeränderungen im schmutzigen Git-Stand bleiben erhalten.
 
 ## Testergebnisse
 
+- Cyber-Design: 165 Core-Prüfungen, Model-Integration und 54 Automation-Prüfungen bestanden. Echte zsh-Prüfungen bestätigen nur den Ordnernamen im Home-Verzeichnis sowie unveränderte Leerzeichen/Prozentzeichen in Ordnernamen.
+- Live 1/2/4 Terminals: rote Text-/Fett-/Cursorfarben, dunkler Hintergrund und Menlo per Terminal-API geprüft; gespeichertes Standardprofil vor/nach unverändert. Einzelner sauberer Ordner-Prompt und aktive .venv bestätigt; eigene Testfenster gezielt geschlossen.
+- Universal-App arm64/x86_64 gültig signiert; git diff --check ohne Befund.
 - Frontend/Projektlayout: 161 Core-Prüfungen, Model-Integration und 54 Automation-Prüfungen bestanden. Neue Regressionen: feste vier App-Slots, unveränderte fremde Editor-/Finderfenster, geschlossenes/fehlendes Projekt-Editorfenster, pausierte Automatik und vier Terminals trotz Projektmodus.
 - Eigene UI-Vorschauen bei 710/800/1440 Punkten Breite, Hell/Dunkel und arabischer RTL-Darstellung visuell geprüft; keine abgeschnittenen Auswahltexte oder Bedienelemente. Vorschaudateien unter .test-build/workspace-*.png; keine Desktopaufnahme.
 - Live: zehn echte Menü-/Ordneraktionen für 1/2/4 Terminals; jeweilige Terminalstarts mit aktivierter .venv, Pfad mit Apostroph/Leerzeichen und einzelnem sauberem Prompt bestanden. Alle eigenen Testfenster geschlossen.

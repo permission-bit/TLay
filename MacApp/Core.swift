@@ -290,11 +290,11 @@ struct PreferencesStore {
 }
 
 enum PromptConfiguration {
-    static let leftPrompt = "%F{yellow}❯%f "
-    static let rightPrompt = "%F{cyan}%n@%m%f %F{blue}%1~%f"
+    static let leftPrompt = "%F{203}❯%f "
+    static let rightPrompt = "%F{203}%B%1/%b%f"
     static let sessionSetup = """
     autoload -Uz add-zsh-hook
-    _terminal_layout_precmd() { PROMPT='%F{yellow}❯%f '; local identity=${(%):-%n@%m}; local pathWidth=$(( COLUMNS - ${#identity} - 6 )); (( pathWidth < 1 )) && pathWidth=1; RPROMPT="%F{cyan}%n@%m%f %F{blue}%${pathWidth}<…<%1~%<<%f"; }
+    _terminal_layout_precmd() { PROMPT='\(leftPrompt)'; local pathWidth=$(( COLUMNS - 6 )); (( pathWidth < 1 )) && pathWidth=1; RPROMPT="%F{203}%B%${pathWidth}<…<%1/%<<%b%f"; }
     add-zsh-hook -d precmd _terminal_layout_precmd
     add-zsh-hook precmd _terminal_layout_precmd
     _terminal_layout_precmd

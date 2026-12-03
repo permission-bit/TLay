@@ -737,7 +737,7 @@ enum QuickTerminalLauncher {
     // Opt-in end-to-end check invoked from the signed app with --test-terminals.
     // Only the windows returned by this test's launcher calls are closed.
     static func testTerminals() throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("Terminal Layout O'Brien \(UUID().uuidString)")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("Cyber O'Brien \(UUID().uuidString.prefix(8))")
         let environment = root.appendingPathComponent(".venv")
         try FileManager.default.createDirectory(at: environment.appendingPathComponent("bin"), withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -750,6 +750,7 @@ enum QuickTerminalLauncher {
         guard let screen = NSScreen.screens.first else { throw NSError(domain: "TerminalTest", code: 1) }
         let usable = screen.visibleFrame
         let rect = CGRect(x: usable.minX, y: screen.frame.maxY - usable.maxY, width: usable.width, height: usable.height)
+        let savedProfile = try testStyle(window: nil)
         for count in [1, 2, 4] {
             let existingReports = try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.hasPrefix("report-") }
             let frames = Array((count == 2 ? LayoutPreset.columns : .grid).rectangles(in: rect, gap: 12).prefix(count))
@@ -776,6 +777,12 @@ enum QuickTerminalLauncher {
                     }
                 }
                 for number in numbers {
+                    let style = try testStyle(window: number).split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                    let expected = [2570, 1542, 2056, 65535, 30840, 33410, 65535, 45232, 47288, 65535, 15163, 21845]
+                    guard style.count == 13, zip(style.prefix(12), expected).allSatisfy({ abs((Int($0.0) ?? -100) - $0.1) <= 2 }), style[12].contains("Menlo"),
+                          try testStyle(window: nil) == savedProfile else {
+                        throw NSError(domain: "TerminalTest", code: 7, userInfo: [NSLocalizedDescriptionKey: "Cyber palette mismatch or saved default profile changed."])
+                    }
                     var visible = ""
                     let promptDeadline = Date().addingTimeInterval(3)
                     repeat {
@@ -783,7 +790,7 @@ enum QuickTerminalLauncher {
                         if visible.hasPrefix("❯") { break }
                         Thread.sleep(forTimeInterval: 0.1)
                     } while Date() < promptDeadline
-                    guard visible.hasPrefix("❯"), visible.contains(NSUserName() + "@"), !visible.contains("Last login:"), !visible.contains("source "),
+                    guard visible.hasPrefix("❯"), visible.contains(root.lastPathComponent), !visible.contains(NSUserName() + "@"), !visible.contains("Last login:"), !visible.contains("source "),
                           !visible.contains("cd --"), !visible.contains("(venv)"), !visible.contains("\n") else {
                         throw NSError(domain: "TerminalTest", code: 4, userInfo: [NSLocalizedDescriptionKey: "Expected only a single clean prompt, got: \(visible)"])
                     }
@@ -793,8 +800,23 @@ enum QuickTerminalLauncher {
                 throw error
             }
             try close(numbers: numbers)
-            print("PASS: \(count) new terminals, folder, .venv active without prefix, single clean prompt in every window, targeted close.")
+            print("PASS: \(count) terminals, red cyber palette, dark background, Menlo, saved default unchanged, folder-only prompt, .venv active, targeted close.")
         }
+    }
+
+    private static func testStyle(window: Int?) throws -> String {
+        let target = window.map { "selected tab of window id \($0)" } ?? "default settings"
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+        process.arguments = ["-e", "tell application \"/System/Applications/Utilities/Terminal.app\"\nset t to \(target)\nget {background color of t, normal text color of t, bold text color of t, cursor color of t, font name of t}\nend tell"]
+        let output = Pipe()
+        process.standardOutput = output
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
+        try process.run()
+        guard finished.wait(timeout: .now() + 5) == .success else { process.terminate(); throw NSError(domain: "TerminalTest", code: 8) }
+        guard process.terminationStatus == 0 else { throw NSError(domain: "TerminalTest", code: 9) }
+        return String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func testContents(window number: Int) throws -> String {
@@ -837,6 +859,12 @@ enum QuickTerminalLauncher {
                 set newWindow to window id (id of front window)
                 set end of createdWindows to newWindow
                 set end of createdIDs to id of newWindow
+                -- Per-tab working settings: leave saved/default profiles and other windows alone.
+                set background color of newTab to {2570, 1542, 2056}
+                set normal text color of newTab to {65535, 30840, 33410}
+                set bold text color of newTab to {65535, 45232, 47288}
+                set cursor color of newTab to {65535, 15163, 21845}
+                set font name of newTab to "Menlo"
                 set font size of newTab to (font size of newTab) + \(max(0, min(8, zoomSteps)) * 2)
                 set targetBounds to contents of placement
                 set bounds of newWindow to targetBounds

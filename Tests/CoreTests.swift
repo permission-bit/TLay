@@ -18,6 +18,24 @@ enum CoreTests {
         let user = "# My shell\nexport MY_WORK=unchanged\nprecmd() { print custom }\n"
         let installed = try PromptConfiguration.installing(in: user)
         try check(try PromptConfiguration.installing(in: installed) == installed, "Installation must be idempotent")
+        func renderedFolder(_ directory: URL) throws -> String {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+            process.arguments = ["-f", "-c", PromptConfiguration.sessionSetup + "\nCOLUMNS=160\ncd -- " + VirtualEnvironmentActivation.shellQuote(directory.path) + "\n_terminal_layout_precmd\nbuiltin print -Pr -- \"$RPROMPT\""]
+            let output = Pipe()
+            process.standardOutput = output
+            try process.run()
+            process.waitUntilExit()
+            try check(process.terminationStatus == 0, "Folder prompt runs in real zsh")
+            return String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+                .replacingOccurrences(of: "\u{001B}\\[[0-9;]*m", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        try check(try renderedFolder(FileManager.default.homeDirectoryForCurrentUser) == FileManager.default.homeDirectoryForCurrentUser.lastPathComponent,
+                  "Home prompt shows only the folder name, without user/host or tilde")
+        let percentFolder = root.appendingPathComponent("folder %n@%m")
+        try FileManager.default.createDirectory(at: percentFolder, withIntermediateDirectories: true)
+        try check(try renderedFolder(percentFolder) == percentFolder.lastPathComponent, "Spaces and percent signs remain literal folder names")
         try check(try PromptConfiguration.removingManagedPrompt(from: installed) == user, "Uninstall preserves user content")
         let laterEdit = "\n# Added after installation\nalias mycommand='ls -la'\n"
         try check(try PromptConfiguration.removingManagedPrompt(from: installed + laterEdit) == user + laterEdit,
