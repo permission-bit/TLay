@@ -524,27 +524,34 @@ enum BrowserWorkspaceLauncher {
         guard let screen = NSScreen.screens.first else { throw NSError(domain: "BrowserWorkspaceTest", code: 1) }
         let visible = screen.visibleFrame
         let bounds = CGRect(x: visible.minX, y: screen.frame.maxY - visible.maxY, width: visible.width, height: visible.height)
-        for mode in [WorkspaceMode.browserBelow, .browserRight] {
+        for mode in [WorkspaceMode.browserBelow, .browserRight, .githubRight] {
             let frame = mode.rectangles(in: bounds, gap: 12)[2]
-            let placement = script(id: "com.apple.Safari", frame: frame)
+            let url = mode == .githubRight ? URL(string: "https://github.com/octocat/Hello-World") : nil
+            let placement = script(id: "com.apple.Safari", frame: frame, url: url)
                 .replacingOccurrences(of: "var win = app.windows[0];", with: "var win = app.windows.byId(testWindowID);")
             let test = """
             var browser = Application('com.apple.Safari');
             browser.launch();
             browser.Document().make();
             var testWindowID = browser.windows[0].id();
+            var originalTabURL = browser.windows[0].tabs[0].url();
             try {
                 \(placement)
+                if (\(mode == .githubRight)) {
+                    var testWindow = browser.windows.byId(testWindowID);
+                    if (testWindow.tabs().length !== 2 || testWindow.currentTab().url() !== 'https://github.com/octocat/Hello-World' || testWindow.tabs[0].url() !== originalTabURL)
+                        throw new Error('GitHub tab or preserved original tab did not match.');
+                }
             } finally {
                 browser.windows.byId(testWindowID).close();
             }
             """
             try runScript(id: "com.apple.Safari", frame: frame, source: test)
-            print("PASS: \(mode.rawValue), Safari bounds verified using a disposable test window.")
+            print("PASS: \(mode.rawValue), Safari bounds\(url == nil ? "" : ", GitHub tab and preserved original tab") verified using a disposable test window.")
         }
     }
 
-    @MainActor static func open(frame: CGRect) async throws -> String {
+    @MainActor static func open(frame: CGRect, url: URL? = nil) async throws -> String {
         let workspace = NSWorkspace.shared
         let defaultURL = workspace.urlForApplication(toOpen: URL(string: "https://example.com")!)
         let defaultID = defaultURL.flatMap { Bundle(url: $0)?.bundleIdentifier }
@@ -552,7 +559,7 @@ enum BrowserWorkspaceLauncher {
         let id = running.first(where: { $0.id == defaultID })?.id ?? running.first?.id ?? defaultID ?? "com.apple.Safari"
         let scriptable = id == "com.apple.Safari" || ["com.google.Chrome", "com.microsoft.edgemac", "com.brave.Browser", "com.operasoftware.Opera", "com.vivaldi.Vivaldi", "org.chromium.Chromium"].contains(id)
         if scriptable {
-            try await Task.detached { try runScript(id: id, frame: frame) }.value
+            try await Task.detached { try runScript(id: id, frame: frame, url: url) }.value
             return id
         }
         guard AXIsProcessTrusted() else {
@@ -576,8 +583,8 @@ enum BrowserWorkspaceLauncher {
             }
             return windows.isEmpty
         }.value
-        if needsWindow {
-            _ = try await workspace.open([URL(string: "about:blank")!], withApplicationAt: appURL, configuration: configuration)
+        if url != nil || needsWindow {
+            _ = try await workspace.open([url ?? URL(string: "about:blank")!], withApplicationAt: appURL, configuration: configuration)
         }
         let deadline = Date().addingTimeInterval(5)
         for _ in 0..<30 {
@@ -597,8 +604,16 @@ enum BrowserWorkspaceLauncher {
         throw NSError(domain: "BrowserWorkspace", code: 4, userInfo: [NSLocalizedDescriptionKey: "No browser window became available. Open a browser window and retry."])
     }
 
-    static func script(id: String, frame: CGRect) -> String {
+    static func script(id: String, frame: CGRect, url: URL? = nil) -> String {
         let encodedID = String(data: try! JSONEncoder().encode(id), encoding: .utf8)!
+        let navigation = url.map { target in
+            let encodedURL = String(data: try! JSONEncoder().encode(target.absoluteString), encoding: .utf8)!
+            return """
+            win.tabs.push(app.Tab({url: \(encodedURL)}));
+            if (\(encodedID) === 'com.apple.Safari') win.currentTab = win.tabs[win.tabs().length - 1];
+            else win.activeTabIndex = win.tabs().length;
+            """
+        } ?? ""
         return """
         var app = Application(\(encodedID));
         app.launch();
@@ -607,6 +622,7 @@ enum BrowserWorkspaceLauncher {
             else app.Window().make();
         }
         var win = app.windows[0];
+        \(navigation)
         if (\(encodedID) === 'com.apple.Safari') win.miniaturized = false;
         else win.minimized = false;
         win.bounds = {x:\(Int(ceil(frame.minX))), y:\(Int(ceil(frame.minY))), width:\(Int(floor(frame.width))), height:\(Int(floor(frame.height)))};
@@ -618,10 +634,10 @@ enum BrowserWorkspaceLauncher {
         """
     }
 
-    private static func runScript(id: String, frame: CGRect, source: String? = nil) throws {
+    private static func runScript(id: String, frame: CGRect, url: URL? = nil, source: String? = nil) throws {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-l", "JavaScript", "-e", source ?? script(id: id, frame: frame)]
+        process.arguments = ["-l", "JavaScript", "-e", source ?? script(id: id, frame: frame, url: url)]
         let errors = Pipe()
         process.standardOutput = FileHandle.nullDevice
         process.standardError = errors

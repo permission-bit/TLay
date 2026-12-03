@@ -19,13 +19,16 @@ enum LayoutPreset: String, Codable, CaseIterable {
 }
 
 enum WorkspaceMode: String, Codable, CaseIterable {
-    case browserBelow, browserRight, codeRight, terminalsOnly
-    var launchTitle: String { self == .codeRight ? "2 Terminals + VS Code" : "2 Terminals + Browser" }
+    case browserBelow, browserRight, codeRight, terminalsOnly, githubRight
+    var launchTitle: String {
+        self == .codeRight ? "2 Terminals + VS Code" : self == .githubRight ? "2 Terminals + GitHub" : "2 Terminals + Browser"
+    }
     func title(language: String) -> String {
         switch self {
         case .browserBelow: return language == "de" ? "2 Terminals oben · Browser unten" : "2 terminals above · browser below"
         case .browserRight: return language == "de" ? "2 Terminals links · Browser rechts" : "2 terminals left · browser right"
         case .codeRight: return language == "de" ? "2 Terminals links · VS Code rechts" : "2 terminals left · VS Code right"
+        case .githubRight: return language == "de" ? "2 Terminals links · GitHub rechts" : "2 terminals left · GitHub right"
         case .terminalsOnly: return language == "de" ? "Nur Terminals" : "Terminals only"
         }
     }
@@ -34,9 +37,54 @@ enum WorkspaceMode: String, Codable, CaseIterable {
         let quarters = LayoutPreset.grid.rectangles(in: screen, gap: gap)
         switch self {
         case .browserBelow: return [quarters[0], quarters[1], quarters[2].union(quarters[3])]
-        case .browserRight, .codeRight: return [quarters[0], quarters[2], quarters[1].union(quarters[3])]
+        case .browserRight, .codeRight, .githubRight: return [quarters[0], quarters[2], quarters[1].union(quarters[3])]
         case .terminalsOnly: return LayoutPreset.columns.rectangles(in: screen, gap: gap)
         }
+    }
+}
+
+enum GitHubRepository {
+    static func webURL(remote: String) -> URL? {
+        let text = remote.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized: String
+        if text.lowercased().hasPrefix("git@github.com:") {
+            normalized = "ssh://git@github.com/" + text.dropFirst("git@github.com:".count)
+        } else { normalized = text }
+        guard let components = URLComponents(string: normalized),
+              components.host?.lowercased() == "github.com",
+              ["https", "http", "ssh", "git"].contains(components.scheme?.lowercased() ?? ""),
+              components.query == nil, components.fragment == nil else { return nil }
+        let parts = components.path.split(separator: "/").map(String.init)
+        guard parts.count == 2 else { return nil }
+        let owner = parts[0]
+        var repo = parts[1]
+        if repo.hasSuffix(".git") { repo.removeLast(4) }
+        let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.")
+        guard [owner, repo].allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && $0.unicodeScalars.allSatisfy(allowed.contains) }) else { return nil }
+        return URL(string: "https://github.com/\(owner)/\(repo)")
+    }
+
+    // Local metadata only; Git finds the repository from subfolders and worktrees.
+    // Called off the UI thread, bounded and without shell interpolation/network access.
+    static func url(in directory: URL) -> URL? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = ["--no-optional-locks", "-C", directory.path, "remote", "-v"]
+        let output = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        let finished = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in finished.signal() }
+        do { try process.run() } catch { return nil }
+        guard finished.wait(timeout: .now() + 2) == .success else { process.terminate(); return nil }
+        guard process.terminationStatus == 0 else { return nil }
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let remotes = text.split(separator: "\n").compactMap { line -> (String, URL)? in
+            let fields = line.split(whereSeparator: \.isWhitespace)
+            guard fields.count == 3, fields[2] == "(fetch)", let url = webURL(remote: String(fields[1])) else { return nil }
+            return (String(fields[0]), url)
+        }
+        return remotes.first(where: { $0.0 == "origin" })?.1 ?? remotes.first?.1
     }
 }
 

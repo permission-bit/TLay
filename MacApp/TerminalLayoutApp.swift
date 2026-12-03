@@ -344,7 +344,9 @@ final class LayoutModel: ObservableObject {
                     requestWindowAccess = !trusted
                     browserID = AppTarget.codeID
                 } else {
-                    browserID = withBrowser ? try await BrowserWorkspaceLauncher.open(frame: workspaceFrames[2]) : nil
+                    let repository = withBrowser && workspaceMode == .githubRight
+                        ? await Task.detached { GitHubRepository.url(in: workingDirectory) }.value : nil
+                    browserID = withBrowser ? try await BrowserWorkspaceLauncher.open(frame: workspaceFrames[2], url: repository) : nil
                 }
                 workspaceBrowserAppID = browserID
                 let numbers = try await Task.detached {
@@ -1200,10 +1202,10 @@ struct ContentView: View {
         let german = model.preferences.language == "de"
         let directory = WorkingDirectoryInput.resolve(workspaceFolder)
         return SettingsCard(title: german ? "Zwei Terminals mit Browser oder VS Code" : "Two terminals with a browser or VS Code",
-                            subtitle: german ? "VS Code öffnet denselben Arbeitsordner wie die Terminals. Die Browser-Modi bleiben ebenfalls verfügbar."
-                            : "VS Code opens the same working folder as the terminals. Browser layouts are also available.") {
-            HStack(spacing: 12) {
-                ForEach([WorkspaceMode.browserBelow, .browserRight, .codeRight], id: \.self) { mode in
+                            subtitle: german ? "VS Code öffnet denselben Arbeitsordner. Der GitHub-Modus öffnet dessen Repository, falls hinterlegt."
+                            : "VS Code opens the same working folder. GitHub mode opens its repository when configured.") {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 180))], spacing: 12) {
+                ForEach([WorkspaceMode.browserBelow, .browserRight, .codeRight, .githubRight], id: \.self) { mode in
                     Button {
                         model.preferences.workspaceMode = mode
                         model.preferences.preset = .grid

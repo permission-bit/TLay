@@ -247,6 +247,11 @@ enum AutomationTests {
         let right = WorkspaceMode.browserRight.rectangles(in: screen.usable, gap: 12)
         check(workspace.frame("topLeft") == right[0] && workspace.frame("topRight") == right[1] && workspace.frame("chrome") == right[2],
               "Changing the workspace mode stacks terminals left and moves the browser right")
+        workspacePreferences.workspaceMode = .githubRight
+        _ = await workspaceCoordinator.refresh(processes: [], screens: [screen], preferences: workspacePreferences)
+        check(workspace.frame("topLeft") == right[0] && workspace.frame("topRight") == right[1] && workspace.frame("chrome") == right[2]
+              && workspace.frame("safari") == originalSafari && workspace.frame("olderTerminal") == originalTerminal,
+              "Additional GitHub layout uses the selected browser right and leaves unrelated windows untouched")
         workspacePreferences.automatic = false
         workspacePreferences.workspaceMode = .browserBelow
         let beforePause = workspace.moves.count

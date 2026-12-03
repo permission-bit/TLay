@@ -134,7 +134,7 @@ enum CoreTests {
         selected.workspaceMode = .browserRight
         try store.save(selected)
         try check(try store.load().workspaceMode == .browserRight, "Browser workspace choice persists")
-        for mode in [WorkspaceMode.browserBelow, .browserRight, .codeRight] {
+        for mode in [WorkspaceMode.browserBelow, .browserRight, .codeRight, .githubRight] {
             let frames = mode.rectangles(in: screen, gap: 12)
             try check(frames.count == 3 && frames.allSatisfy(screen.contains), "Workspace frames stay on the selected display")
             try check(!frames[0].intersects(frames[1]) && !frames[0].intersects(frames[2]) && !frames[1].intersects(frames[2]), "Terminals and browser never overlap")
@@ -146,6 +146,36 @@ enum CoreTests {
                           "Browser occupies the full right half beside two stacked terminals")
             }
         }
+        selected.workspaceMode = .githubRight
+        try store.save(selected)
+        try check(try store.load().workspaceMode == .githubRight, "Additional GitHub layout persists without replacing existing modes")
+        for remote in ["git@github.com:owner/repo.git", "ssh://git@github.com/owner/repo.git", "https://github.com/owner/repo.git", "git://github.com/owner/repo", "https://token@github.com/owner/repo.git"] {
+            try check(GitHubRepository.webURL(remote: remote)?.absoluteString == "https://github.com/owner/repo", "GitHub remotes normalize to a credential-free web URL")
+        }
+        for remote in ["https://gitlab.com/owner/repo.git", "https://github.com.evil.test/owner/repo", "/tmp/repo", "https://github.com/owner", "https://github.com/owner/../repo", "https://github.com/owner/repo?secret=value"] {
+            try check(GitHubRepository.webURL(remote: remote) == nil, "Non-repository and non-GitHub URLs are ignored")
+        }
+        let gitFolder = root.appendingPathComponent("Git project O'Brien")
+        func git(_ arguments: [String]) throws {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            process.arguments = arguments
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            process.waitUntilExit()
+            try check(process.terminationStatus == 0, "Local Git fixture command succeeds")
+        }
+        try check(GitHubRepository.url(in: noVenv) == nil, "Ordinary folders have no repository link")
+        try git(["init", "--quiet", gitFolder.path])
+        try check(GitHubRepository.url(in: gitFolder) == nil, "Repository without remotes has no link")
+        try git(["-C", gitFolder.path, "remote", "add", "origin", "https://gitlab.com/owner/repo.git"])
+        try git(["-C", gitFolder.path, "remote", "add", "upstream", "git@github.com:upstream/project.git"])
+        try check(GitHubRepository.url(in: gitFolder)?.absoluteString == "https://github.com/upstream/project", "Other GitHub remotes are used when origin is hosted elsewhere")
+        try git(["-C", gitFolder.path, "remote", "set-url", "origin", "git@github.com:owner/repo.git"])
+        let nested = gitFolder.appendingPathComponent("src/nested")
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try check(GitHubRepository.url(in: nested)?.absoluteString == "https://github.com/owner/repo", "Origin takes priority and repository lookup works from nested folders with apostrophes/spaces")
         for preset in LayoutPreset.allCases {
             for gap in [0.0, 12, 32] {
                 let rectangles = preset.rectangles(in: screen, gap: gap)

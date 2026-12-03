@@ -63,6 +63,11 @@ von Terminal erlauben lassen; Fehler erscheinen im Menü und im Einstellungsfens
 Bei „Four quarters“ ist für zwei neue Terminals der Modus **„2 Terminals oben · Browser unten“**
 vorausgewählt: zwei Viertel oben, Browser über die gesamte untere Hälfte. Alternativ gibt es
 **„2 Terminals links · Browser rechts“**: zwei Viertel links übereinander, Browser über die rechte Hälfte.
+Zusätzlich gibt es **„2 Terminals links · GitHub rechts“**: gleicher Aufbau, aber der Browser
+öffnet das GitHub-Repository des gewählten Arbeitsordners in einem neuen Tab. Vorhandene Tabs
+bleiben erhalten. Die App erkennt SSH-/HTTPS-Remotes auch aus Unterordnern und bevorzugt
+`origin`, danach andere GitHub-Remotes. Ohne passenden Remote bleibt es beim normalen
+Browserlayout. Die bisherigen Browser- und VS-Code-Modi bleiben separat auswählbar.
 **„2 Terminals links · VS Code rechts“** öffnet stattdessen ein neues VS-Code-Fenster rechts
 mit genau dem Arbeitsordner der beiden Terminals. Der Modus ist in der Haupt-GUI und im
 Menü auswählbar. Andere VS-Code-Fenster werden nicht für dieses Projekt umgenutzt.
