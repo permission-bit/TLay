@@ -185,7 +185,7 @@ Nach einem lokalen Neubau kann die Freigabe erneut nötig sein.
 ## Schrift, Hintergrundstart und Ordner
 
 Die Schriftvergrößerung führt den **eigenen Befehl des Terminals für größere Schrift** aus.
-Standardmäßig vier Schritte, einstellbar von null bis acht. Sie erfolgt erst, wenn das betreffende
+Standardmäßig vier Schritte, einstellbar von null bis zwanzig. Sie erfolgt erst, wenn das betreffende
 Terminalfenster aktiv ist. Die App gibt dafür keine globalen Tastendrücke an andere Apps weiter.
 Erfolgreiche Schritte werden pro Fenster lokal gespeichert, damit sie nach einem App-Neustart
 nicht nochmals ausgeführt werden. Die Einstellung wirkt auf Terminal und iTerm2; andere

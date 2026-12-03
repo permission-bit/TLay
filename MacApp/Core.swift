@@ -103,6 +103,7 @@ enum GitHubRepository {
 }
 
 struct Preferences: Codable, Equatable {
+    static let zoomStepRange = 0...20
     var language = "en"
     var completedWelcome = false
     var preset = LayoutPreset.grid
@@ -137,7 +138,7 @@ struct Preferences: Codable, Equatable {
         var copy = self
         if !Language.all.contains(where: { $0.id == language }) { copy.language = "en" }
         copy.gap = gap.isFinite ? min(32, max(0, gap)) : 12
-        copy.zoomSteps = min(8, max(0, zoomSteps))
+        copy.zoomSteps = min(Self.zoomStepRange.upperBound, max(Self.zoomStepRange.lowerBound, zoomSteps))
         copy.selectedApps = selectedApps.filter { id in AppTarget.all.contains { $0.id == id } }
         return copy
     }

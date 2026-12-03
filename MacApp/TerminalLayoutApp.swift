@@ -88,7 +88,7 @@ struct TerminalLayoutApp: App {
                 print("Accessibility: \(AXIsProcessTrusted())")
                 if CommandLine.arguments.contains("--test-menu") { try NativeStatusMenu.testInteractions() }
                 else if CommandLine.arguments.contains("--test-browser-layouts") { try BrowserWorkspaceLauncher.testLayouts() }
-                else { try QuickTerminalLauncher.testTerminals() }
+                else { try QuickTerminalLauncher.testTerminals(zoomSteps: CommandLine.arguments.contains("--max-text") ? Preferences.zoomStepRange.upperBound : 0) }
                 exit(0)
             } catch {
                 fputs("Terminal integration failed: \(error.localizedDescription)\n", stderr)
@@ -1317,7 +1317,7 @@ struct ContentView: View {
             Divider()
             HStack {
                 Toggle(model.t("enlargeText"), isOn: $model.preferences.enlargeText).toggleStyle(.switch)
-                Stepper(value: $model.preferences.zoomSteps, in: 0...8) {
+                Stepper(value: $model.preferences.zoomSteps, in: Preferences.zoomStepRange) {
                     Text("\(model.preferences.zoomSteps) × ⌘+").monospacedDigit()
                 }
                 .fixedSize().disabled(!model.preferences.enlargeText)

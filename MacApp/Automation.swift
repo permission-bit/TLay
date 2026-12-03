@@ -736,7 +736,7 @@ enum BrowserWorkspaceLauncher {
 enum QuickTerminalLauncher {
     // Opt-in end-to-end check invoked from the signed app with --test-terminals.
     // Only the windows returned by this test's launcher calls are closed.
-    static func testTerminals() throws {
+    static func testTerminals(zoomSteps: Int = 0) throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("Cyber O'Brien \(UUID().uuidString.prefix(8))")
         let environment = root.appendingPathComponent(".venv")
         try FileManager.default.createDirectory(at: environment.appendingPathComponent("bin"), withIntermediateDirectories: true)
@@ -754,7 +754,7 @@ enum QuickTerminalLauncher {
         for count in [1, 2, 4] {
             let existingReports = try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.hasPrefix("report-") }
             let frames = Array((count == 2 ? LayoutPreset.columns : .grid).rectangles(in: rect, gap: 12).prefix(count))
-            let numbers = try open(frames: frames, zoomSteps: 0, workingDirectory: root)
+            let numbers = try open(frames: frames, zoomSteps: zoomSteps, workingDirectory: root)
             do {
                 let deadline = Date().addingTimeInterval(5)
                 var reports: [String] = []
@@ -779,7 +779,8 @@ enum QuickTerminalLauncher {
                 for number in numbers {
                     let style = try testStyle(window: number).split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                     let expected = [2570, 1542, 2056, 65535, 30840, 33410, 65535, 45232, 47288, 65535, 15163, 21845]
-                    guard style.count == 13, zip(style.prefix(12), expected).allSatisfy({ abs((Int($0.0) ?? -100) - $0.1) <= 2 }), style[12].contains("Menlo"),
+                    let baseSize = Int(savedProfile.split(separator: ",").last?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "") ?? 0
+                    guard style.count == 14, zip(style.prefix(12), expected).allSatisfy({ abs((Int($0.0) ?? -100) - $0.1) <= 2 }), style[12].contains("Menlo"), Int(style[13]) == baseSize + zoomSteps * 2,
                           try testStyle(window: nil) == savedProfile else {
                         throw NSError(domain: "TerminalTest", code: 7, userInfo: [NSLocalizedDescriptionKey: "Cyber palette mismatch or saved default profile changed."])
                     }
@@ -790,7 +791,7 @@ enum QuickTerminalLauncher {
                         if visible.hasPrefix("❯") { break }
                         Thread.sleep(forTimeInterval: 0.1)
                     } while Date() < promptDeadline
-                    guard visible.hasPrefix("❯"), visible.contains(root.lastPathComponent), !visible.contains(NSUserName() + "@"), !visible.contains("Last login:"), !visible.contains("source "),
+                    guard visible.hasPrefix("❯"), visible.contains(root.lastPathComponent.suffix(8)), !visible.contains(NSUserName() + "@"), !visible.contains("Last login:"), !visible.contains("source "),
                           !visible.contains("cd --"), !visible.contains("(venv)"), !visible.contains("\n") else {
                         throw NSError(domain: "TerminalTest", code: 4, userInfo: [NSLocalizedDescriptionKey: "Expected only a single clean prompt, got: \(visible)"])
                     }
@@ -800,7 +801,7 @@ enum QuickTerminalLauncher {
                 throw error
             }
             try close(numbers: numbers)
-            print("PASS: \(count) terminals, red cyber palette, dark background, Menlo, saved default unchanged, folder-only prompt, .venv active, targeted close.")
+            print("PASS: \(count) terminals, \(zoomSteps) text steps, red cyber palette, dark background, Menlo, saved default unchanged, folder-only prompt, .venv active, targeted close.")
         }
     }
 
@@ -808,7 +809,7 @@ enum QuickTerminalLauncher {
         let target = window.map { "selected tab of window id \($0)" } ?? "default settings"
         let process = Process()
         process.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-        process.arguments = ["-e", "tell application \"/System/Applications/Utilities/Terminal.app\"\nset t to \(target)\nget {background color of t, normal text color of t, bold text color of t, cursor color of t, font name of t}\nend tell"]
+        process.arguments = ["-e", "tell application \"/System/Applications/Utilities/Terminal.app\"\nset t to \(target)\nget {background color of t, normal text color of t, bold text color of t, cursor color of t, font name of t, font size of t}\nend tell"]
         let output = Pipe()
         process.standardOutput = output
         let finished = DispatchSemaphore(value: 0)
@@ -865,7 +866,7 @@ enum QuickTerminalLauncher {
                 set bold text color of newTab to {65535, 45232, 47288}
                 set cursor color of newTab to {65535, 15163, 21845}
                 set font name of newTab to "Menlo"
-                set font size of newTab to (font size of newTab) + \(max(0, min(8, zoomSteps)) * 2)
+                set font size of newTab to (font size of newTab) + \(max(Preferences.zoomStepRange.lowerBound, min(Preferences.zoomStepRange.upperBound, zoomSteps)) * 2)
                 set targetBounds to contents of placement
                 set bounds of newWindow to targetBounds
                 -- Terminal fits whole character cells. Shrink any outward rounding.

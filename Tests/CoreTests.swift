@@ -89,6 +89,13 @@ enum CoreTests {
         selected.selectedApps = ["com.apple.Safari"]
         try store.save(selected)
         try check(try store.load() == selected, "Settings and language survive relaunch")
+        selected.zoomSteps = 20
+        try store.save(selected)
+        try check(try store.load().zoomSteps == 20, "Twenty text steps survive saving and relaunch")
+        selected.zoomSteps = 100
+        try check(selected.validated().zoomSteps == 20, "Text steps above twenty are clamped")
+        selected.zoomSteps = -1
+        try check(selected.validated().zoomSteps == 0, "Negative text steps are clamped")
         try store.save(Preferences())
         try check(try store.load() == Preferences(), "All settings return to factory defaults")
         try check(try store.load().language == "en" && !store.load().completedWelcome, "Reset returns to English and onboarding")

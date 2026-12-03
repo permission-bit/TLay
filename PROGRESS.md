@@ -2,6 +2,7 @@
 
 ## Abgeschlossen
 
+- „Larger terminal text“ unterstützt 0–20 Schritte: einheitliche Grenze in GUI, Einstellungsvalidierung und Terminal-Start. Bisherige Werte und Standardwert bleiben erhalten. Echte Starts mit 20 Schritten passen für 1/2/4 Terminals ins Raster.
 - Cyber-Terminal-Design: rote Prompt-Markierung und ausschließlich aktueller Ordnername rechts, ohne Benutzer-/Rechnername; im Home-Verzeichnis dessen Name statt ~. Dunkler rot-schwarzer Hintergrund, warme rote Text-/Fettschriftfarbe, roter Cursor, Menlo. Nur neu erzeugte Tabs erhalten das Design, gespeicherte Standardprofile bleiben unverändert. GUI-Vorschau und README angepasst; verwaltete alte Prompts werden mit Sicherung migriert.
 - 2026-12-03, Frontend/Projektlayout: kompaktere Kopf-/Statusleiste, Inhaltsbreite maximal 960 Punkte, adaptive Layoutauswahl mit App-Symbolen, Häkchen und VoiceOver-Auswahlzustand. Sichtbar beschrifteter Projektpfad mit Validierung, System-Akzentfarbe, klare Hauptaktion und Tastaturkürzel. Bestehende Einstellungsfunktionen und native Glas-Menüleiste erhalten.
 - Neuer „Projekt-Schreibtisch“: genau ein Terminal oben links, Browser/GitHub oben rechts, VS Code unten links, Finder unten rechts. Gleicher Ordner in Terminal/Editor/Finder, bestehende GitHub-Erkennung, unabhängige Fehlermeldungen für fehlende Begleit-Apps. Finder über Launch Services wie open .; keine zusätzliche Finder-Automation nötig. Vier-Terminalstarts und bisherige Modi unverändert verfügbar.
@@ -36,6 +37,7 @@
 
 ## Aktuelle Arbeit
 
+- Erweiterung auf 20 Schritte abgeschlossen; Universal-App signiert und normal neu geladen.
 - Cyber-Design implementiert und an echten Terminalfenstern geprüft; signierte Universal-App erstellt und normal neu geladen. Layout-/venv-/Undo-Logik erhalten.
 - Frontend und neues Projektlayout fertig implementiert; visuelle Prüfung und Regressionen bestanden. Apple HIG Layout/Accessibility als Gestaltungsvorgabe geprüft: https://developer.apple.com/design/human-interface-guidelines/layout und https://developer.apple.com/design/human-interface-guidelines/accessibility.
 - 2026-12-03: GitHub-Erweiterung implementiert, getestet und als Universal-App signiert. Isolierter Safari-Live-Test bestätigt neuen GitHub-Tab, unveränderten ursprünglichen Tab und korrekte rechte Anordnung; bisherige Browserlayouts ebenfalls bestanden.
@@ -47,7 +49,7 @@
 
 ## Offene Aufgaben
 
-- Keine offenen Implementierungs- oder Testschritte für das Cyber-Terminal-Design.
+- Keine offenen Implementierungs- oder Testschritte für die erhöhte Schriftgrenze.
 
 ## Bekannte Probleme und Grenzen
 
@@ -55,11 +57,13 @@
 - macOS-Freigaben werden ausschließlich vom Benutzer erteilt. CLI-Vertrauensabfragen allein beweisen nicht den GUI-Status.
 - Nicht jedes Verhalten ist für jede Browser-/Monitor-Konfiguration live geprüft. Safari und der vorhandene VS-Code-Arbeitsbereich wurden real getestet.
 - Beide Prozessorarchitekturen sind gebaut; Intel wurde auf diesem Apple-Silicon-Mac nicht physisch getestet.
-- Aktualisierte normale GUI nach Cyber-Design-Abschluss zuletzt PID 17664, trusted=true; verwalteter roter Ordner-Prompt in .zshrc nach Neustart bestätigt. Vor künftigen Prozessaktionen erneut prüfen.
+- Aktualisierte normale GUI nach Erweiterung der Schriftgrenze zuletzt PID 18825, trusted=true; Cyber-Prompt erhalten. Vor künftigen Prozessaktionen erneut prüfen.
 - Vorhandene Benutzeränderungen im schmutzigen Git-Stand bleiben erhalten.
 
 ## Testergebnisse
 
+- Schriftgrenze 20: 168 Core-Prüfungen, Model-Integration und 54 Automation-Prüfungen bestanden. Speichern/Neuladen von 20 sowie Begrenzung auf 0–20 geprüft.
+- Live 1/2/4 Terminalfenster mit 20 Schritten: tatsächliche Schriftgröße entspricht Basis +40 pt, sauberes Raster, Cyber-Farben, Ordner-Prompt und aktive .venv bestätigt. Gespeichertes Standardprofil unverändert; Testfenster geschlossen. Signierter Universal-Build erfolgreich.
 - Cyber-Design: 165 Core-Prüfungen, Model-Integration und 54 Automation-Prüfungen bestanden. Echte zsh-Prüfungen bestätigen nur den Ordnernamen im Home-Verzeichnis sowie unveränderte Leerzeichen/Prozentzeichen in Ordnernamen.
 - Live 1/2/4 Terminals: rote Text-/Fett-/Cursorfarben, dunkler Hintergrund und Menlo per Terminal-API geprüft; gespeichertes Standardprofil vor/nach unverändert. Einzelner sauberer Ordner-Prompt und aktive .venv bestätigt; eigene Testfenster gezielt geschlossen.
 - Universal-App arm64/x86_64 gültig signiert; git diff --check ohne Befund.
